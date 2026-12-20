@@ -164,8 +164,13 @@ export function replay(m: Market, r: Run, b: Branch): Result {
       notice = symbols[j] + " settled";
     });
     const actions = changes.get(i) || [];
+    // Older saves applied schedule edits before fills. Keep that convention for
+    // unmarked edits. New instructions use the balance shown at the close.
+    let closingSchedule: Flow[] | undefined;
     for (const a of actions) {
-      if (a.flows) flows = a.flows;
+      if (!a.flows) continue;
+      if (a.afterClose) closingSchedule = a.flows;
+      else flows = a.flows;
     }
     let contributed = false;
     for (const f of flows) {
@@ -247,6 +252,40 @@ export function replay(m: Market, r: Run, b: Branch): Result {
       }
       pending = undefined;
     }
+    const scheduledFlow = flow;
+    if (closingSchedule) {
+      const alreadyPaid = flows
+        .filter((f) => f.date === date)
+        .map((f) => JSON.stringify(f));
+      flows = closingSchedule;
+      for (const f of flows) {
+        if (f.date !== date) continue;
+        const existing = alreadyPaid.indexOf(JSON.stringify(f));
+        if (existing !== -1) {
+          alreadyPaid.splice(existing, 1);
+          continue;
+        }
+        if (f.amount > 0) {
+          cash += f.amount;
+          flow += f.amount;
+          contributed = true;
+        } else {
+          owed -= f.amount;
+          if (!request) {
+            request = f;
+            coverAt = i;
+          }
+        }
+      }
+      if (request && cash + 1e-6 >= owed) {
+        cash -= owed;
+        flow -= owed;
+        owed = 0;
+        request = undefined;
+        cover = undefined;
+        notice = "Withdrawal paid";
+      }
+    }
     if (cash < -0.00001) throw Error("Cash reconciliation failed");
     cash = Math.max(0, cash);
     const next = m.dates[i + 1],
@@ -310,7 +349,8 @@ export function replay(m: Market, r: Run, b: Branch): Result {
     }
     const value = equity(),
       last = points.at(-1)?.value ?? r.capital;
-    const returns = (value - flow - last) / (last + Math.max(flow, 0) || 1);
+    const returns =
+      (value - flow - last) / (last + Math.max(scheduledFlow, 0) || 1);
     performance *= 1 + returns;
     peak = Math.max(peak, performance);
     net += flow;

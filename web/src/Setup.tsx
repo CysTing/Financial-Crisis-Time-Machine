@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect, type ReactNode } from "react";
+import { useRef, useMemo, useState, useEffect, type ReactNode } from "react";
 import { X, Trash2 } from "lucide-react";
 import {
   archives,
@@ -32,6 +32,19 @@ export function Panel({
   close: () => void;
   children: ReactNode;
 }) {
+  const dialog = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const siblings: HTMLElement[] = [];
+    let parent: HTMLElement | null = dialog.current;
+    while (parent && parent.parentElement && parent.id !== "root") {
+      for (const el of Array.from(parent.parentElement.children))
+        if (el !== parent && el instanceof HTMLElement) siblings.push(el);
+      parent = parent.parentElement;
+    }
+    const previous = siblings.map((el) => el.inert);
+    siblings.forEach((el) => (el.inert = true));
+    return () => siblings.forEach((el, i) => (el.inert = previous[i]));
+  }, []);
   useEffect(() => {
     const escape = (e: KeyboardEvent) => {
       if (e.key === "Escape") close();
@@ -41,6 +54,7 @@ export function Panel({
   }, [close]);
   return (
     <div
+      ref={dialog}
       className="shade"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) close();

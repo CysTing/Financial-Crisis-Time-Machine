@@ -9,6 +9,7 @@ import {
   type Run,
   type Result,
 } from "./model.ts";
+import { comparisonIndex } from "./comparison.ts";
 export const colors = [
   "#eef7ff",
   "#fff500",
@@ -63,7 +64,11 @@ export function Plot({
   const low = min - scale * 0.15,
     high = max + scale * 0.15;
   const dd = main.slice(lo, hi + 1).map((p) => p.draw),
-    depth = Math.max(0.01, -Math.min(...dd) * 1.08);
+    otherDraw =
+      results[comparisonIndex(r)]?.points
+        .slice(lo, hi + 1)
+        .map((p) => p.draw) ?? [],
+    depth = Math.max(0.01, -Math.min(...dd, ...otherDraw) * 1.08);
   const x = (n: number) => 100 + (n / last) * 865,
     y = (n: number) => 38 + (258 * (high - n)) / (high - low),
     z = (n: number) => 400 - (n / depth) * 85;
@@ -80,7 +85,7 @@ export function Plot({
   };
   const selected = hover >= lo && hover <= hi ? hover : at,
     loc = x(selected - lo);
-  const sibling = active === 0 ? 1 : 0,
+  const sibling = comparisonIndex(r),
     other = values[sibling],
     decision = r.branches[active].split;
   const draw = (list: number[]) => line(list, x, y);
@@ -195,6 +200,15 @@ export function Plot({
           d={line(dd, x, z) + "L" + x(dd.length - 1) + " 400H100Z"}
           fill="url(#loss)"
         />
+        {otherDraw.length > 0 && (
+          <path
+            d={line(otherDraw, x, z)}
+            stroke={colors[sibling]}
+            className="series"
+            strokeDasharray="5 5"
+            opacity=".78"
+          />
+        )}
         <path d={line(dd, x, z)} stroke="#ff413d" className="series" />
         {main
           .slice(lo, hi + 1)
@@ -292,7 +306,8 @@ export function Plot({
           {dateText(m.dates[hover])}
           {results.map((v, j) => (
             <div key={j} style={{ color: colors[j] }}>
-              {r.branches[j].name}　{money(v.points[hover].value, 2)}
+              {r.branches[j].name}　{money(v.points[hover].value, 2)} ·{" "}
+              {pct(v.points[hover].draw)}
             </div>
           ))}
           <small>

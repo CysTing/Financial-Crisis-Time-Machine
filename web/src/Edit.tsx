@@ -47,7 +47,7 @@ export function Editor({ m, r, p, at, close, update, fork, initial }: Props) {
     );
   const [flows, H] = useState(p.flows),
     [policy, P] = useState<Policy>("Proportional"),
-    [first, Y] = useState(0);
+    [order, Y] = useState(() => m.symbols.map((_, i) => i));
   const [date, D] = useState(m.dates[at]),
     [until, U] = useState(m.dates.at(-1)!),
     [repeat, Q] = useState<Flow["repeat"]>("Once");
@@ -61,10 +61,19 @@ export function Editor({ m, r, p, at, close, update, fork, initial }: Props) {
   function modify(i: number, change: Partial<Condition>) {
     X(formula(conditions.map((c, k) => (k === i ? { ...c, ...change } : c))));
   }
-  const order = [
-    first,
-    ...m.symbols.map((_, i) => i).filter((i) => i !== first),
-  ];
+  const funding = tab === "Fund withdrawal";
+  const shortfall = Math.max(0, (funding ? p.owed : amount) - p.cash);
+  const sales = shortfall / (1 - r.bps / 10000);
+  const enough = sales <= total(p.held) + 1e-6;
+  let toSell = sales;
+  const preview = order.map((j) => {
+    const value =
+      !funding && policy === "Proportional"
+        ? (p.held[j] * sales) / (total(p.held) || 1)
+        : Math.min(p.held[j], Math.max(0, toSell));
+    toSell -= value;
+    return { j, value };
+  });
   function submit() {
     try {
       const a: Change = { at };
@@ -77,8 +86,10 @@ export function Editor({ m, r, p, at, close, update, fork, initial }: Props) {
         )
           throw Error("Check amount, available cash, holdings and fees.");
         a.trade = { asset, amount: buy * amount };
-      } else if (tab === "Cash flows") a.flows = flows;
-      else if (tab === "Fund withdrawal") a.cover = order;
+      } else if (tab === "Cash flows") {
+        a.flows = flows;
+        a.afterClose = true;
+      } else if (tab === "Fund withdrawal") a.cover = order;
       else {
         const plan = {
           strategy,
@@ -449,14 +460,62 @@ export function Editor({ m, r, p, at, close, update, fork, initial }: Props) {
           )}
         </>
       )}
-      {((tab === "Cash flows" && policy === "Priority") ||
-        tab === "Fund withdrawal") && (
-        <label>
-          Sell first, then remaining assets in listed order
-          <select value={first} onChange={(e) => Y(+e.target.value)}>
-            {symbolOptions}
-          </select>
-        </label>
+      {(funding ||
+        (tab === "Cash flows" && buy === -1 && policy === "Priority")) && (
+        <>
+          <small>
+            Sale order · Choose an asset at any rank to swap places.
+          </small>
+          <div className="row">
+            {order.map((j, i) => (
+              <label key={i}>
+                Rank {i + 1}
+                <select
+                  aria-label={"Sale rank " + (i + 1)}
+                  value={j}
+                  onChange={(e) => {
+                    const other = order.indexOf(+e.target.value);
+                    const next = order.slice();
+                    next[i] = order[other];
+                    next[other] = j;
+                    Y(next);
+                  }}
+                >
+                  {symbolOptions}
+                </select>
+              </label>
+            ))}
+          </div>
+        </>
+      )}
+      {(funding || (tab === "Cash flows" && buy === -1)) && (
+        <div className="difference">
+          <b>At this close · {money(shortfall, 2)} cash shortfall</b>
+          {!shortfall ? (
+            "Covered by available cash."
+          ) : !funding && policy === "Cash only" ? (
+            "Wait for cash. No assets will be sold."
+          ) : !funding && policy === "Manual" ? (
+            "Playback will pause for a funding decision."
+          ) : !enough ? (
+            "The request would remain unpaid. Current holdings cannot cover it after fees."
+          ) : (
+            <>
+              {preview
+                .filter((x) => x.value >= 0.005)
+                .map((x) => (
+                  <div key={x.j} className="row spread">
+                    <span>Sell {m.symbols[x.j]}</span>
+                    <span>{money(x.value, 2)}</span>
+                  </div>
+                ))}
+              <small>
+                Estimated fees {money(sales - shortfall, 2)} · Prices and
+                proceeds are checked again at the eligible close.
+              </small>
+            </>
+          )}
+        </div>
       )}
       {tab === "Cash flows" && (
         <>
@@ -483,7 +542,12 @@ export function Editor({ m, r, p, at, close, update, fork, initial }: Props) {
             <div key={i} className="row spread">
               <span>
                 {f.date}　{f.repeat}　{money(f.amount)}　
-                {f.amount < 0 ? f.policy : ""}
+                {f.amount < 0
+                  ? f.policy +
+                    (f.policy === "Priority"
+                      ? " · " + f.order.map((j) => m.symbols[j]).join(" → ")
+                      : "")
+                  : ""}
               </span>
               <button onClick={() => H(flows.filter((_, j) => j !== i))}>
                 Remove
@@ -502,6 +566,19 @@ export function Editor({ m, r, p, at, close, update, fork, initial }: Props) {
         Earliest trade close · {m.dates[at + 1] || "No later session"} · Orders
         wait for eligible sessions. Changing a target replaces a queued order.
       </small>
+      {p.pending &&
+        ["Trade", "Allocation", "Strategy", "Rule"].includes(tab) && (
+          <p className="gold">
+            This replaces the pending {p.pending} instruction{" "}
+            {fork ? "on the new path only." : "on this path."}
+          </p>
+        )}
+      {tab === "Rule" && (
+        <small>
+          The rule takes over from the scheduled strategy. When it does not
+          trigger, the current holdings stay in place.
+        </small>
+      )}
       {err && (
         <p className="error" role="alert">
           {err}

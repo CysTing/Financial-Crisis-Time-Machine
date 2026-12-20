@@ -318,6 +318,8 @@ export function validateRun(r: Run, m: Market) {
     !Array.isArray(r.branches) ||
     r.branches.length > 12 ||
     !valid(r.active, r.branches.length) ||
+    (r.against != null &&
+      (!valid(r.against, r.branches.length) || r.against === r.active)) ||
     (r.mode === "Hardcore" && r.branches.length !== 1) ||
     !(
       r.capital > 0 &&

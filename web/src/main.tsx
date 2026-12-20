@@ -6,6 +6,8 @@ import { Audio, Brand, Dial, DateFace } from "./Dial.tsx";
 import Atmosphere from "./Atmosphere.tsx";
 import { blend, tone } from "./sound.ts";
 import { Panel, Personal, Library } from "./Setup.tsx";
+import { Comparison } from "./ComparisonPanel.tsx";
+import { advanceBy, comparisonIndex, replayCopy } from "./comparison.ts";
 import { Editor } from "./Edit.tsx";
 import { Plot, Arc, colors } from "./Charts.tsx";
 import { saveAs, storeRun } from "./data.ts";
@@ -145,7 +147,7 @@ function Terminal({
   const hard = r.mode === "Hardcore",
     locked = !!r.finished,
     done = clock === end,
-    alt = r.active ? 0 : 1,
+    alt = comparisonIndex(r),
     other = results[alt]?.points[Math.min(at, clock)];
   const base = other || benchmark.points[Math.min(at, clock)],
     gap = p.value - base.value,
@@ -391,7 +393,11 @@ function Terminal({
             day={m.dates[Math.min(at, clock)]}
             click={() => open("Inspect date")}
           />
-          <button className="gap" onClick={() => open("Decision attribution")}>
+          <button
+            className="gap"
+            title="Compare holdings, trades and costs"
+            onClick={() => open("Decision attribution")}
+          >
             <strong>
               {gap > 0 ? "+" : ""}
               {money(gap)}
@@ -404,12 +410,39 @@ function Terminal({
                   : (other ? r.branches[alt].name : m.symbols[0]) + " ahead"}
             </span>
           </button>
+          {r.branches.length > 2 && (
+            <label className="against">
+              Compare with{" "}
+              <select
+                aria-label="Compare with"
+                value={alt}
+                onChange={(e) => {
+                  P(false);
+                  update({ ...r, against: +e.target.value });
+                }}
+              >
+                {r.branches.map(
+                  (v, i) =>
+                    i !== r.active && (
+                      <option value={i} key={i}>
+                        {String.fromCharCode(i + 65)} · {v.name}
+                      </option>
+                    ),
+                )}
+              </select>
+            </label>
+          )}
           <div className="branches">
             {r.branches.map((k, j) => (
               <button
                 key={j}
                 onClick={() => {
-                  update({ ...r, active: j });
+                  P(false);
+                  update({
+                    ...r,
+                    active: j,
+                    against: j === alt ? r.active : r.against,
+                  });
                   tone();
                 }}
                 aria-pressed={j === r.active}
@@ -464,7 +497,11 @@ function Terminal({
               <button
                 className="fork"
                 onClick={() => {
-                  update({ ...r, active: wait });
+                  update({
+                    ...r,
+                    active: wait,
+                    against: wait === alt ? r.active : r.against,
+                  });
                   A(clock);
                   open("Manage", "Fund withdrawal");
                 }}
@@ -661,6 +698,50 @@ function Terminal({
               >
                 View selection
               </button>
+              {!hard && !locked && at < clock && (
+                <>
+                  <button
+                    className="action"
+                    onClick={() => {
+                      update(replayCopy(r, at));
+                      close();
+                    }}
+                  >
+                    Rewind into a new run
+                  </button>
+                  <small>
+                    Copies {b.name} through this date into a separate save. The
+                    original timelines stay intact.
+                  </small>
+                </>
+              )}
+              {!done && !locked && wait === -1 && (
+                <>
+                  <h3>Advance from {dateText(m.dates[clock])}</h3>
+                  <div className="row">
+                    {(["week", "month", "year"] as const).map(
+                      (unit) =>
+                        (!m.monthly || unit !== "week") && (
+                          <button
+                            className="action"
+                            key={unit}
+                            onClick={() => {
+                              step(advanceBy(m.dates, clock, unit) - clock);
+                              close();
+                            }}
+                          >
+                            + 1 {unit}
+                          </button>
+                        ),
+                    )}
+                  </div>
+                  <small>
+                    All paths process intervening closes and stop for a manual
+                    withdrawal. The diamond marks a fork. The dot marks the
+                    latest close.
+                  </small>
+                </>
+              )}
             </>
           )}
           {modal === "Decision attribution" && (
@@ -669,24 +750,26 @@ function Terminal({
                 {b.name} vs {other ? r.branches[alt].name : m.symbols[0]} ·{" "}
                 {dateText(m.dates[at])}
               </h3>
-              {m.symbols.map((s, i) => (
-                <div key={i} className="row spread">
-                  <span>
-                    {s} · Held {money(p.held[i])}
-                  </span>
-                  <span>Δ {money(p.pnl[i] - base.pnl[i], 2)}</span>
-                </div>
-              ))}
+              <Comparison
+                m={m}
+                path={path}
+                base={results[alt] ?? benchmark}
+                at={at}
+                left={b.name}
+                right={other ? r.branches[alt].name : m.symbols[0]}
+                jump={(i) => {
+                  A(i);
+                  Z([Math.max(0, i - 15), Math.min(clock, i + 10)]);
+                  K(0);
+                  close();
+                }}
+              />
               <p>
-                Cash {money(p.cash)} · Net contribution difference{" "}
-                {money(p.net - base.net, 2)} · Fee effect{" "}
-                {money(base.fees - p.fees, 2)} · Interest difference{" "}
-                {money(p.interest - base.interest, 2)}
-              </p>
-              <h3>Total gap {money(gap, 2)}</h3>
-              <p>
-                {p.plan.strategy} · {p.plan.frequency}　
-                {p.pending && "Pending " + p.pending}
+                {p.plan.strategy} ·{" "}
+                {p.plan.frequency === "None"
+                  ? "No scheduled rebalance"
+                  : p.plan.frequency}
+                　{p.pending && "Pending " + p.pending}
               </p>
               {trade && (
                 <p>

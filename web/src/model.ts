@@ -44,6 +44,7 @@ export type Change = {
   order?: number[];
   trade?: { asset: number; amount: number };
   flows?: Flow[];
+  afterClose?: boolean;
   cancel?: boolean;
   cover?: number[];
   note?: string;
@@ -67,6 +68,7 @@ export type Run = {
   rate: number;
   branches: Branch[];
   active: number;
+  against?: number;
   finished?: string;
   source?: Source;
   version: string;
@@ -214,7 +216,7 @@ export function edit(r: Run, a: Change, fork = false, name = "") {
     parent: fork ? r.active : p.parent,
     changes: [...p.changes.filter((x) => x.at <= a.at), a],
   };
-  return { ...r, active, branches };
+  return { ...r, active, branches, against: fork ? r.active : r.against };
 }
 export function score(points: Point[], benchmark: Point[], days = 252) {
   const rs = points.slice(1).map((p) => p.returns),

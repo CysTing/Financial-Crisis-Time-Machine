@@ -609,3 +609,95 @@ body:has(.terminal) .audio {
     flex-shrink: 0;
   }
 }
+.against {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  flex-direction: row;
+  grid-column: 1/-1;
+}
+.against select {
+  padding: 6px;
+  width: 55%;
+}
+.compareSummary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.compareSummary > div {
+  display: grid;
+  gap: 5px;
+  overflow-wrap: anywhere;
+}
+.compareSummary > div + div {
+  border-left: 1px solid var(--line);
+  padding-left: 12px;
+}
+.compareSummary strong {
+  font: 500 clamp(1rem, 3vw, 1.9rem)/1.3 var(--serif);
+  font-variant-numeric: tabular-nums;
+}
+.difference {
+  padding: 12px 0;
+  border-block: 1px solid var(--line);
+  display: grid;
+  gap: 6px;
+  color: #cadce2;
+  font-size: 0.94em;
+}
+.difference button {
+  color: var(--gold);
+  text-align: left;
+}
+.ledger > div,
+.holdings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 1.4fr 1fr;
+  align-items: center;
+  gap: 10px;
+  font-size: clamp(12px, 1.2vw, 16px);
+  font-variant-numeric: tabular-nums;
+  padding: 6px 0;
+  overflow-wrap: anywhere;
+}
+.ledger > div:last-child {
+  border-top: 1px solid var(--line);
+  margin-top: 6px;
+  padding-top: 10px;
+}
+.ledger > div > :last-child,
+.holdings > *:not(:first-child) {
+  text-align: right;
+}
+.impact {
+  position: relative;
+  height: 7px;
+  background: #ffffff08;
+}
+.impact::before {
+  content: "";
+  height: 15px;
+  width: 1px;
+  left: 50%;
+  top: -4px;
+  position: absolute;
+  background: #627d8f;
+}
+.impact i {
+  position: absolute;
+  height: 100%;
+}
+.panel summary {
+  cursor: pointer;
+  color: #d6e7f2;
+}
+@media (max-width: 520px) {
+  .ledger > div,
+  .holdings {
+    grid-template-columns: 1fr 1fr 1.1fr;
+    gap: 6px;
+  }
+}

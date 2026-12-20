@@ -505,6 +505,9 @@ p {
 .spread {
   justify-content: space-between;
 }
+body:has(.shade) .audio {
+  visibility: hidden;
+}
 .shade {
   position: fixed;
   z-index: 12;
