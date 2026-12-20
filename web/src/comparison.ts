@@ -66,6 +66,18 @@ export function firstDifferentFill(
   }
 }
 
+// Match the currency formatter's decimal rounding without changing simulation balances.
+const displayDecimal = new Intl.NumberFormat("en-US", {
+  useGrouping: false,
+  maximumFractionDigits: 2,
+});
+function displayCents(n: number) {
+  return Math.round(Number(displayDecimal.format(n)) * 100);
+}
+export function roundingDifference(net: number, items: number[]) {
+  return (displayCents(net) - total(items.map(displayCents))) / 100;
+}
+
 export function reconcile(a: Point, b: Point) {
   const assets = a.pnl.map((v, i) => v - b.pnl[i]);
   const deposits = a.net - b.net,

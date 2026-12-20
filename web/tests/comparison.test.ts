@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   comparisonIndex,
+  roundingDifference,
   firstDifferentFill,
   reconcile,
   replayCopy,
@@ -30,6 +31,19 @@ test("controlled September case reconciles the $6,760 difference between two los
   assert.equal(first?.left?.signal, m.dates[2]);
   assert.equal(first?.right, undefined);
   assert.deepEqual(a, calculate(m, original).results[0]);
+});
+test("displayed lines reconcile down to the last cent in both directions", () => {
+  const lines = [5683.284, -246.546, -54.689];
+  const net = lines.reduce((a, b) => a + b, 0);
+  assert.equal(roundingDifference(net, lines), 0.01);
+  assert.equal(
+    roundingDifference(
+      -net,
+      lines.map((v) => -v),
+    ),
+    -0.01,
+  );
+  assert.equal(roundingDifference(0, [2, -2]), 0);
 });
 test("third path compares against its own parent and supports selection", () => {
   assert.equal(comparisonIndex(half), 1);

@@ -1,4 +1,8 @@
-import { firstDifferentFill, reconcile } from "./comparison.ts";
+import {
+  firstDifferentFill,
+  reconcile,
+  roundingDifference,
+} from "./comparison.ts";
 import {
   dateText,
   money,
@@ -53,6 +57,11 @@ export function Comparison({
   const extra = delta.net - rows.reduce((sum, row) => sum + row.value, 0);
   if (Math.abs(extra) >= 0.005)
     rows.push({ label: "Smaller changes", value: extra });
+  const rounding = roundingDifference(
+    delta.net,
+    rows.map((r) => r.value),
+  );
+  if (rounding) rows.push({ label: "Rounding", value: rounding });
   const maximum = Math.max(...rows.map((v) => Math.abs(v.value)), 0.01);
   return (
     <>
