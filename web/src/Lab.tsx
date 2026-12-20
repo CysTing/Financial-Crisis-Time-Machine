@@ -1,0 +1,422 @@
+import { useEffect, useRef, useState } from "react";
+import * as charts from "echarts/core";
+import {
+  LineChart,
+  BarChart,
+  CandlestickChart,
+  HeatmapChart,
+} from "echarts/charts";
+import {
+  TooltipComponent,
+  GridComponent,
+  LegendComponent,
+  VisualMapComponent,
+} from "echarts/components";
+import { CanvasRenderer } from "echarts/renderers";
+import type { View } from "./Charts.tsx";
+import { colors } from "./Charts.tsx";
+import { avg, sd, total, score, money, pct, dateText } from "./model.ts";
+import events from "./events.json";
+charts.use([
+  CanvasRenderer,
+  LineChart,
+  BarChart,
+  CandlestickChart,
+  HeatmapChart,
+  TooltipComponent,
+  GridComponent,
+  LegendComponent,
+  VisualMapComponent,
+]);
+export function visibleEvents(start: string, end: string) {
+  return events.filter(
+    (e) =>
+      e.publication_date >= start &&
+      (e.publication_date < end ||
+        (e.publication_date === end &&
+          (!e.published_at || e.published_at.slice(11, 16) <= "16:00"))),
+  );
+}
+const ema = (p: number[], n: number) => {
+  let a = p[0];
+  return p.map((v) => (a += ((v - a) * 2) / (n + 1)));
+};
+const returns = (a: number[]) => a.slice(1).map((v, i) => v / a[i] - 1);
+function corr(a: number[], b: number[]) {
+  const x = avg(a),
+    y = avg(b),
+    den = sd(a) * sd(b) * (a.length - 1);
+  return den ? total(a.map((v, i) => (v - x) * (b[i] - y))) / den : null;
+}
+const menus = [
+  [],
+  ["Bollinger", "SMA 20 / 50", "RSI 14", "MACD", "Volume"],
+  ["Drawdown", "Volatility", "Sharpe", "Correlation", "Daily returns"],
+  ["Weights", "Sectors", "Contribution"],
+  ["Compounding", "Cash flows", "Realized / open"],
+  ["Announcements"],
+];
+export default function Lab({
+  mode,
+  m,
+  r,
+  at,
+  select,
+  range: [lo, hi],
+  results,
+}: View & { mode: number }) {
+  const [kind, K] = useState(0),
+    [j, J] = useState(0),
+    ref = useRef<HTMLDivElement>(null);
+  const result = results[r.active],
+    all = result.points,
+    points = all.slice(lo, hi + 1),
+    dates = m.dates.slice(lo, hi + 1),
+    current = all[at],
+    sym = m.symbols[j],
+    list = visibleEvents(m.dates[0], m.dates[r.clock]);
+  const choice = menus[mode][kind];
+  const bars = m.bars?.[sym],
+    candles = !!bars && bars.slice(lo, hi + 1).every(Boolean);
+  const year = m.monthly ? 12 : 252;
+  let status = "";
+  if (mode === 1) {
+    if (kind === 4 && !bars?.slice(lo, hi + 1).some((b) => b?.volume != null))
+      status = "No volume field in this series.";
+    else if (hi + 1 < [20, 50, 15, 34, 0][kind])
+      status = "More sessions needed for " + choice;
+    else status = candles ? "OHLC · USD" : "Closing prices only";
+  } else if (mode === 2)
+    status =
+      "Peak decline " +
+      pct(score(all.slice(0, at + 1), all).dd) +
+      " · " +
+      (current.draw < -0.000001 ? "Below peak" : "At peak");
+  useEffect(() => {
+    if (!ref.current || mode === 5) return;
+    const plot = charts.init(ref.current);
+    const ro = new ResizeObserver(() => plot.resize());
+    ro.observe(ref.current);
+    const lines: Record<string, unknown>[] = [];
+    const line = (
+      name: string,
+      data: (number | null)[],
+      color: string,
+      more = {},
+    ) =>
+      lines.push({
+        name,
+        type: "line",
+        showSymbol: false,
+        lineStyle: { width: 2 },
+        color,
+        data: data.map((n) =>
+          n == null || !isFinite(n) ? null : +n.toFixed(4),
+        ),
+        ...more,
+      });
+    const heat = mode === 2 && kind === 3;
+    if (mode === 1) {
+      const p = m.prices
+        .slice(0, hi + 1)
+        .map((v, i) =>
+          m.exits?.[j] && m.dates[i] > m.exits[j]!.date ? NaN : v[j],
+        );
+      if (kind <= 1) {
+        if (candles)
+          lines.push({
+            type: "candlestick",
+            name: sym,
+            data: bars!
+              .slice(lo, hi + 1)
+              .map((b, k) => [b!.open, p[k + lo], b!.low, b!.high]),
+            itemStyle: {
+              color: "#91e9dc",
+              color0: "#fb6659",
+              borderColor: "#91e9dc",
+              borderColor0: "#fb6659",
+            },
+          });
+        else line(sym, p.slice(lo), colors[0]);
+        const band = (n: number, s = 0) =>
+          dates.map((_, k) => {
+            const values = p.slice(Math.max(0, lo + k - n + 1), lo + k + 1);
+            return values.length === n ? avg(values) + s * sd(values) : null;
+          });
+        line("SMA 20", band(20), colors[1]);
+        if (kind === 1) line("SMA 50", band(50), colors[2]);
+        else {
+          line("+2σ", band(20, 2), colors[2]);
+          line("−2σ", band(20, -2), colors[2]);
+        }
+      } else if (kind === 2) {
+        line(
+          "RSI · simple 14",
+          dates.map((_, k) => {
+            const n = k + lo;
+            if (n < 14) return null;
+            const d = p.slice(n - 13, n + 1).map((v, i) => v - p[n - 14 + i]),
+              s = total(d.map(Math.abs));
+            return s ? (100 * total(d.map((x) => Math.max(x, 0)))) / s : 50;
+          }),
+          colors[1],
+        );
+      } else if (kind === 3) {
+        const slow = ema(p, 26),
+          macd = ema(p, 12).map((v, i) => v - slow[i]);
+        line(
+          "MACD",
+          macd.map((v, i) => (i < 25 ? null : v)).slice(lo),
+          colors[1],
+        );
+        line(
+          "Signal",
+          ema(macd, 9)
+            .map((v, i) => (i < 33 ? null : v))
+            .slice(lo),
+          colors[0],
+        );
+      } else
+        line(
+          "Volume",
+          dates.map((_, i) => bars?.[lo + i]?.volume ?? null),
+          colors[2],
+          { type: "bar" },
+        );
+    } else if (mode === 2) {
+      if (heat) {
+        const values = m.symbols.map((_, i) =>
+          returns(
+            m.prices.slice(Math.max(0, at - 63), at + 1).map((row) => row[i]),
+          ),
+        );
+        lines.push({
+          type: "heatmap",
+          data: values.flatMap((a, i) =>
+            values.map((b, k) => [i, k, corr(a, b)?.toFixed(2) ?? "-"]),
+          ),
+          label: { show: values.length <= 8, color: "white" },
+        });
+      } else
+        results.forEach((path, i) =>
+          line(
+            r.branches[i].name,
+            points.map((_, k) => {
+              const t = lo + k,
+                p = path.points[t];
+              if (kind === 0) return p.draw * 100;
+              if (kind === 4) return p.returns * 100;
+              const a = path.points
+                .slice(Math.max(1, t - 20), t + 1)
+                .map((p) => p.returns);
+              if (a.length < 21) return null;
+              const d = sd(a);
+              return kind === 1
+                ? 100 * d * Math.sqrt(year)
+                : d > 0
+                  ? (avg(a) / d) * Math.sqrt(year)
+                  : null;
+            }),
+            colors[i],
+            kind === 4 ? { type: "bar" } : {},
+          ),
+        );
+    } else if (mode === 3) {
+      const sectors: Record<string, string> = {
+        SPY: "Broad equity",
+        QQQ: "Broad equity",
+        AGG: "Bonds",
+        BND: "Bonds",
+        IEF: "Bonds",
+        TLT: "Bonds",
+        SHY: "Bonds",
+        GLD: "Gold",
+        AAPL: "Technology",
+        MSFT: "Technology",
+        AMZN: "Consumer",
+        JPM: "Financials",
+        BTC: "Crypto",
+        ETH: "Crypto",
+        XRP: "Crypto",
+        DOGE: "Crypto",
+        ADA: "Crypto",
+        LTC: "Crypto",
+      };
+      const names = m.symbols.map((s) =>
+        kind === 1 ? sectors[s] || "Unclassified" : s,
+      );
+      names.push("USD");
+      Array.from(new Set(names)).forEach((name, i) =>
+        line(
+          name,
+          points.map((p) =>
+            total(
+              names.map((s, k) =>
+                s !== name
+                  ? 0
+                  : kind === 2
+                    ? (p.pnl[k] ?? p.interest - p.fees)
+                    : (100 * (p.held[k] ?? p.cash)) / (p.value || 1),
+              ),
+            ),
+          ),
+          colors[i % colors.length],
+          kind === 2 ? {} : { stack: "weight", areaStyle: { opacity: 0.54 } },
+        ),
+      );
+    } else {
+      const series =
+        kind === 0
+          ? ["Account", "Net invested"]
+          : kind === 1
+            ? ["Cash flows", "Interest"]
+            : ["Realized", "Open"];
+      series.forEach((s, k) =>
+        line(
+          s,
+          points.map((p) =>
+            kind === 0
+              ? k
+                ? p.net
+                : p.value
+              : kind === 1
+                ? k
+                  ? p.interest
+                  : p.flow
+                : k
+                  ? p.open
+                  : p.realized,
+          ),
+          colors[k],
+          kind === 1 ? { type: "bar" } : {},
+        ),
+      );
+    }
+    const axis = {
+      axisLabel: { color: "#a4becb", hideOverlap: true },
+      splitLine: { lineStyle: { color: "#24343e" } },
+    };
+    plot.setOption({
+      animationDuration: 380,
+      textStyle: { fontFamily: "Exo 2" },
+      legend: { type: "scroll", textStyle: { color: "#fff" }, top: 8 },
+      tooltip: {
+        trigger: heat ? "item" : "axis",
+        renderMode: "richText",
+        confine: true,
+      },
+      grid: {
+        left: 12,
+        right: 22,
+        top: 58,
+        bottom: heat ? 76 : 24,
+        containLabel: true,
+      },
+      xAxis: { ...axis, type: "category", data: heat ? m.symbols : dates },
+      yAxis: heat
+        ? { ...axis, type: "category", data: m.symbols }
+        : { ...axis, type: "value", scale: true },
+      visualMap: heat
+        ? {
+            min: -1,
+            max: 1,
+            orient: "horizontal",
+            bottom: 0,
+            left: "center",
+            inRange: { color: ["#963b43", "#17232f", "#187c74"] },
+          }
+        : undefined,
+      series: lines,
+    });
+    if (!heat)
+      plot.getZr().on("click", (e) => {
+        const [i] = plot.convertFromPixel({ gridIndex: 0 }, [
+          e.offsetX,
+          e.offsetY,
+        ]);
+        if (dates[i]) select(lo + i);
+      });
+    return () => {
+      ro.disconnect();
+      plot.dispose();
+    };
+  }, [mode, kind, j, r, lo, hi, at]);
+  if (mode === 5)
+    return (
+      <div className="eventList">
+        <p>
+          Published through {dateText(m.dates[r.clock])} · Historical context
+        </p>
+        {list.length === 0 && (
+          <p>No sourced announcements in the revealed period.</p>
+        )}
+        {list.reverse().map((e) => {
+          const i = m.dates.findIndex((x) => x >= e.publication_date);
+          return (
+            <article key={e.headline}>
+              <button onClick={() => select(i)}>
+                {e.publication_date}　{e.headline}
+              </button>
+              <p>{e.explanation}</p>
+              <small>Session return {pct(all[i]?.returns)}　</small>
+              <a href={e.source_url} target="_blank" rel="noreferrer">
+                Source ↗
+              </a>
+            </article>
+          );
+        })}
+      </div>
+    );
+  return (
+    <div className="lab">
+      <div className="row">
+        {mode === 1 && (
+          <select
+            aria-label="Instrument"
+            value={j}
+            onChange={(e) => J(+e.target.value)}
+          >
+            {m.symbols.map((s, i) => (
+              <option key={s} value={i}>
+                {s}
+              </option>
+            ))}
+          </select>
+        )}
+        {menus[mode].map((name, i) => (
+          <button
+            key={name}
+            className="action"
+            aria-pressed={kind === i}
+            onClick={() => K(i)}
+          >
+            {name}
+          </button>
+        ))}
+      </div>
+      <div ref={ref} className="ec" />
+      <small>
+        {status}{" "}
+        {mode === 2
+          ? " · Percentages except Sharpe and correlation · 21 sessions / " +
+            year +
+            " annualized · 63-session correlations"
+          : ""}
+        {mode === 3
+          ? kind === 2
+            ? "Cumulative USD · Cash includes fees and interest"
+            : "Percent of portfolio"
+          : ""}
+        {mode === 4
+          ? "P&L " +
+            money(current.profit) +
+            " · Net invested " +
+            money(current.net) +
+            " · Return " +
+            pct(current.performance - 1)
+          : ""}
+        　{dateText(m.dates[at])}
+      </small>
+    </div>
+  );
+}

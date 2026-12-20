@@ -1,0 +1,519 @@
+import { useState } from "react";
+import {
+  basePlan,
+  strategies,
+  edit,
+  money,
+  total,
+  weights,
+  type Market,
+  type Run,
+  type Point,
+  type Change,
+  type Flow,
+  type Policy,
+} from "./model.ts";
+import { formula, parseRule, testRule, ops, type Condition } from "./rules.ts";
+import { Panel } from "./Setup.tsx";
+type Props = {
+  m: Market;
+  r: Run;
+  p: Point;
+  at: number;
+  close: () => void;
+  update: (r: Run) => void;
+  fork: boolean;
+  initial: string;
+};
+export function Editor({ m, r, p, at, close, update, fork, initial }: Props) {
+  const [tab, T] = useState(initial),
+    [name, N] = useState(""),
+    [err, E] = useState(""),
+    [amount, A] = useState(1000),
+    [buy, B] = useState(1),
+    [asset, J] = useState(0);
+  const [w, W] = useState(
+    p.held.map((x) => +((x / (p.value || 1)) * 100).toFixed(2)),
+  );
+  const [strategy, S] = useState("Buy and Hold"),
+    [frequency, F] = useState("None"),
+    [n, L] = useState(50);
+  const [formulaMode, G] = useState(false),
+    [expr, X] = useState(
+      p.plan.rule ||
+        formula([
+          { symbol: m.symbols[0], op: "crossesBelow", n: 50, join: "&&" },
+        ]),
+    );
+  const [flows, H] = useState(p.flows),
+    [policy, P] = useState<Policy>("Proportional"),
+    [first, Y] = useState(0);
+  const [date, D] = useState(m.dates[at]),
+    [until, U] = useState(m.dates.at(-1)!),
+    [repeat, Q] = useState<Flow["repeat"]>("Once");
+  let conditions: Condition[] = [],
+    issue = "";
+  try {
+    conditions = parseRule(expr, m.symbols);
+  } catch (e) {
+    issue = String(e);
+  }
+  function modify(i: number, change: Partial<Condition>) {
+    X(formula(conditions.map((c, k) => (k === i ? { ...c, ...change } : c))));
+  }
+  const order = [
+    first,
+    ...m.symbols.map((_, i) => i).filter((i) => i !== first),
+  ];
+  function submit() {
+    try {
+      const a: Change = { at };
+      let title = name;
+      if (tab === "Trade") {
+        if (
+          !(amount > 0) ||
+          (buy === 1 && amount * (1 + r.bps / 10000) > p.cash + 1e-7) ||
+          (buy === -1 && amount > p.held[asset] + 1e-7)
+        )
+          throw Error("Check amount, available cash, holdings and fees.");
+        a.trade = { asset, amount: buy * amount };
+      } else if (tab === "Cash flows") a.flows = flows;
+      else if (tab === "Fund withdrawal") a.cover = order;
+      else {
+        const plan = {
+          strategy,
+          frequency,
+          weights: w.map((v) => v / 100),
+          lookback: n,
+        };
+        if (
+          tab === "Allocation" ||
+          tab === "Rule" ||
+          ["Buy and Hold", "User-Defined Allocation"].includes(strategy)
+        ) {
+          if (total(w) > 100.0000001 || w.some((v) => v < 0))
+            throw Error("Use positive allocations totalling at most 100%.");
+        }
+        if (tab === "Allocation") {
+          a.plan = { ...plan, strategy: "Buy and Hold", frequency: "None" };
+          if (!title && fork) title = total(w) === 0 ? "Cash" : "Custom";
+        } else if (tab === "Rule") {
+          if (issue) throw Error(issue);
+          a.plan = {
+            ...plan,
+            rule: expr,
+            strategy: "Custom rule",
+            frequency: "Daily",
+          };
+        } else {
+          if (n < 2 || n > 999 || !Number.isInteger(n))
+            throw Error("Lookback must be 2–999 sessions.");
+          a.plan = plan;
+        }
+      }
+      update(edit(r, a, fork, title));
+      close();
+    } catch (e) {
+      E(String(e));
+    }
+  }
+  const buttons = [
+    "Allocation",
+    "Trade",
+    "Strategy",
+    "Rule",
+    ...(r.mode === "Personal" ? ["Cash flows"] : []),
+  ];
+  const amountField = (
+    <div className="row">
+      <label>
+        Direction
+        <select value={buy} onChange={(e) => B(+e.target.value)}>
+          <option value="1">{tab === "Trade" ? "Buy" : "Deposit"}</option>
+          <option value="-1">{tab === "Trade" ? "Sell" : "Withdraw"}</option>
+        </select>
+      </label>
+      <label>
+        Amount · USD
+        <input
+          type="number"
+          value={amount || ""}
+          onChange={(e) => A(+e.target.value)}
+        />
+      </label>
+    </div>
+  );
+  const symbolOptions = m.symbols.map((s, i) => (
+    <option key={s} value={i}>
+      {s}
+    </option>
+  ));
+  const allocation = (
+    <>
+      <div className="row spread">
+        <h3>Target weights · %</h3>
+        <div className="row">
+          <button className="action" onClick={() => W(m.symbols.map(() => 0))}>
+            All cash
+          </button>
+          <button
+            className="action"
+            onClick={() => W(basePlan(m).weights.map((v) => 100 * v))}
+          >
+            Reset
+          </button>
+        </div>
+      </div>
+      <div className="row">
+        {w.map((v, i) => (
+          <label key={i}>
+            {m.symbols[i]}
+            <input
+              type="number"
+              min="0"
+              max="100"
+              value={v || ""}
+              placeholder="0"
+              onChange={(e) =>
+                W(w.map((v, j) => (i === j ? +e.target.value : v)))
+              }
+            />
+          </label>
+        ))}
+      </div>
+      <p>
+        USD cash　{(100 - total(w)).toFixed(2)}%{" "}
+        {tab === "Allocation" && "· New target replaces automatic rebalancing."}
+      </p>
+    </>
+  );
+  return (
+    <Panel
+      title={(fork ? "Fork" : "Manage") + " · " + m.dates[at]}
+      close={close}
+    >
+      <small>
+        {money(p.value)} total · {money(p.cash)} cash · {r.bps} bps per side ·{" "}
+        {p.pending
+          ? "Pending " + p.pending + " may be replaced"
+          : "No queued trade"}
+      </small>
+      {fork && (
+        <label>
+          New timeline name
+          <input
+            maxLength={22}
+            placeholder="Optional"
+            value={name}
+            onChange={(e) => N(e.target.value)}
+          />
+        </label>
+      )}
+      {tab !== "Fund withdrawal" && (
+        <div className="row">
+          {buttons.map((s) => (
+            <button
+              className="action"
+              key={s}
+              aria-pressed={tab === s}
+              onClick={() => {
+                T(s);
+                E("");
+              }}
+            >
+              {s}
+            </button>
+          ))}
+        </div>
+      )}
+      {tab === "Trade" && (
+        <>
+          <label>
+            Position · {money(p.held[asset])}
+            <select value={asset} onChange={(e) => J(+e.target.value)}>
+              {symbolOptions}
+            </select>
+          </label>
+          {amountField}
+          <small>
+            One-time dollar order. Existing strategy resumes on its next signal.
+          </small>
+        </>
+      )}
+      {tab === "Strategy" && (
+        <div className="row">
+          <label>
+            Strategy
+            <select
+              value={strategy}
+              onChange={(e) => {
+                S(e.target.value);
+                F(
+                  e.target.value === "Buy and Hold"
+                    ? "None"
+                    : e.target.value === "Moving Average Trend"
+                      ? "Daily"
+                      : "Monthly",
+                );
+              }}
+            >
+              {strategies
+                .filter(
+                  (s) =>
+                    s !== "Traditional 60/40" ||
+                    (m.symbols.includes("SPY") && m.symbols.includes("AGG")),
+                )
+                .map((s) => (
+                  <option key={s}>{s}</option>
+                ))}
+            </select>
+          </label>
+          <label>
+            Frequency
+            <select value={frequency} onChange={(e) => F(e.target.value)}>
+              {["None", "Daily", "Monthly", "Quarterly", "Yearly"].map((s) => (
+                <option key={s}>{s}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Lookback
+            <input
+              type="number"
+              value={n}
+              onChange={(e) => L(+e.target.value)}
+            />
+          </label>
+        </div>
+      )}
+      {tab === "Rule" && (
+        <>
+          <div className="row">
+            <button
+              className="action"
+              disabled={!!issue && formulaMode}
+              onClick={() => G(!formulaMode)}
+            >
+              {formulaMode ? "Visual builder" : "Advanced formula"}
+            </button>
+            <small>AND groups are evaluated before OR.</small>
+          </div>
+          {formulaMode || issue ? (
+            <textarea
+              rows={3}
+              aria-label="Rule formula"
+              value={expr}
+              onChange={(e) => X(e.target.value)}
+            />
+          ) : (
+            conditions.map((c, i) => (
+              <div key={i} className="row">
+                {i > 0 && (
+                  <select
+                    aria-label="Connect"
+                    value={c.join}
+                    onChange={(e) => modify(i, { join: e.target.value })}
+                  >
+                    <option value="&&">AND</option>
+                    <option value="||">OR</option>
+                  </select>
+                )}
+                <select
+                  aria-label="Asset"
+                  value={c.symbol}
+                  onChange={(e) => modify(i, { symbol: e.target.value })}
+                >
+                  {m.symbols.map((s) => (
+                    <option key={s}>{s}</option>
+                  ))}
+                </select>
+                <select
+                  aria-label="Operator"
+                  value={c.op}
+                  onChange={(e) => modify(i, { op: e.target.value })}
+                >
+                  {ops.map((s) => (
+                    <option key={s}>{s}</option>
+                  ))}
+                </select>
+                SMA{" "}
+                <input
+                  aria-label="Sessions"
+                  style={{ width: 80 }}
+                  type="number"
+                  min={2}
+                  max={999}
+                  value={c.n}
+                  onChange={(e) =>
+                    modify(i, {
+                      n: Math.max(2, Math.min(999, +e.target.value)),
+                    })
+                  }
+                />
+                {i > 0 && (
+                  <button
+                    onClick={() =>
+                      X(formula(conditions.filter((_, j) => i !== j)))
+                    }
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
+            ))
+          )}
+          {issue ? (
+            <p className="error">{issue}</p>
+          ) : (
+            <>
+              <small>
+                {testRule(conditions, m, at).hit ? "Triggered" : "Waiting"} ·{" "}
+                {testRule(conditions, m, at).detail} · Holds otherwise.
+              </small>
+              {conditions.length < 8 && (
+                <button
+                  className="action"
+                  onClick={() =>
+                    X(
+                      formula([
+                        ...conditions,
+                        { ...conditions[0], join: "&&" },
+                      ]),
+                    )
+                  }
+                >
+                  + Condition
+                </button>
+              )}
+            </>
+          )}
+        </>
+      )}
+      {(tab === "Allocation" ||
+        tab === "Rule" ||
+        (tab === "Strategy" &&
+          ["Buy and Hold", "User-Defined Allocation"].includes(strategy))) &&
+        allocation}
+      {tab === "Cash flows" && (
+        <>
+          <div className="row">
+            <label>
+              First date
+              <input
+                type="date"
+                min={m.dates[at]}
+                max={m.dates.at(-1)}
+                value={date}
+                onChange={(e) => D(e.target.value)}
+              />
+            </label>
+            <label>
+              Repeat
+              <select
+                value={repeat}
+                onChange={(e) => Q(e.target.value as Flow["repeat"])}
+              >
+                {(m.monthly
+                  ? ["Once", "Monthly", "Yearly"]
+                  : ["Once", "Weekly", "Monthly", "Yearly"]
+                ).map((v) => (
+                  <option key={v}>{v}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Until
+              <input
+                type="date"
+                min={date}
+                value={until}
+                onChange={(e) => U(e.target.value)}
+              />
+            </label>
+          </div>
+          {amountField}
+          {buy === -1 && (
+            <label>
+              Shortfall rule
+              <select
+                value={policy}
+                onChange={(e) => P(e.target.value as Policy)}
+              >
+                {["Proportional", "Priority", "Manual", "Cash only"].map(
+                  (s) => (
+                    <option key={s}>{s}</option>
+                  ),
+                )}
+              </select>
+            </label>
+          )}
+        </>
+      )}
+      {((tab === "Cash flows" && policy === "Priority") ||
+        tab === "Fund withdrawal") && (
+        <label>
+          Sell first, then remaining assets in listed order
+          <select value={first} onChange={(e) => Y(+e.target.value)}>
+            {symbolOptions}
+          </select>
+        </label>
+      )}
+      {tab === "Cash flows" && (
+        <>
+          <button
+            className="action"
+            disabled={
+              !(
+                amount > 0 &&
+                date >= m.dates[at] &&
+                date <= until &&
+                until <= m.dates.at(-1)!
+              )
+            }
+            onClick={() =>
+              H([
+                ...flows,
+                { date, until, amount: amount * buy, repeat, order, policy },
+              ])
+            }
+          >
+            + Add to schedule
+          </button>
+          {flows.map((f, i) => (
+            <div key={i} className="row spread">
+              <span>
+                {f.date}　{f.repeat}　{money(f.amount)}　
+                {f.amount < 0 ? f.policy : ""}
+              </span>
+              <button onClick={() => H(flows.filter((_, j) => j !== i))}>
+                Remove
+              </button>
+            </div>
+          ))}
+        </>
+      )}
+      {tab === "Fund withdrawal" && (
+        <p>
+          {money(p.owed)} due · {money(p.cash)} held as cash. Confirm a sale to
+          cover the remainder.
+        </p>
+      )}
+      <small>
+        Earliest trade close · {m.dates[at + 1] || "No later session"} · Orders
+        wait for eligible sessions. Changing a target replaces a queued order.
+      </small>
+      {err && (
+        <p className="error" role="alert">
+          {err}
+        </p>
+      )}
+      <button className="primary" onClick={submit}>
+        {fork
+          ? "Create timeline"
+          : tab === "Cash flows"
+            ? "Apply schedule"
+            : "Confirm decision"}
+      </button>
+    </Panel>
+  );
+}

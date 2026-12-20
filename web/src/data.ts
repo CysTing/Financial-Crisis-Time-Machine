@@ -1,0 +1,390 @@
+import Papa from "papaparse";
+import { get, set, del } from "idb-keyval";
+import type { Run, Market, Source, Bar } from "./model.ts";
+import { strategies, total } from "./model.ts";
+import { parseRule } from "./rules.ts";
+import catalog from "./us.json?raw";
+export const archives = JSON.parse(catalog) as Record<string, string>;
+export const commodities = ["GOLD", "WTI"];
+export const cryptoSymbols = ["BTC", "ETH", "XRP", "DOGE", "ADA", "LTC"];
+export const crises = [
+  {
+    key: "gfc",
+    name: "Global Financial Crisis",
+    date: "2008-09-15",
+    level: "Extreme",
+    news: "Lehman Brothers files for bankruptcy.",
+  },
+  {
+    key: "covid",
+    name: "COVID Market Crash",
+    date: "2020-02-19",
+    level: "High",
+    news: "A new global health emergency unfolds.",
+  },
+  {
+    key: "inflation",
+    name: "Inflation & Rate Shock",
+    date: "2022-01-03",
+    level: "Elevated",
+    news: "The era of cheap money is ending.",
+  },
+];
+const asset = (file: string) => new URL("./" + file, document.baseURI).href;
+export async function json<T>(url: string): Promise<T> {
+  const r = await fetch(url.startsWith("https:") ? url : asset(url), {
+    signal: AbortSignal.timeout(18000),
+  });
+  if (!r.ok)
+    throw Error(
+      "Missing history for " +
+        url.split("/").slice(-3).join("/") +
+        ". Choose a different date range or import a CSV.",
+    );
+  return r.json();
+}
+export const demo = (key: string) => json<Market>(key + ".json");
+type RecordRow = {
+  date: string;
+  price: number;
+  bar?: Bar;
+  settlement?: number;
+};
+type Series = Record<string, RecordRow[]>;
+const iso = (s: string) =>
+  /^\d{4}-\d\d-\d\d$/.test(s) &&
+  isFinite(Date.parse(s)) &&
+  new Date(s).toISOString().slice(0, 10) === s;
+export function parseCsv(input: string, adjusted: boolean) {
+  const parsed = Papa.parse<Record<string, string>>(input, {
+    header: true,
+    skipEmptyLines: "greedy",
+    transformHeader: (s) => s.toLowerCase().replace(/[ _-]/g, ""),
+  });
+  if (parsed.errors.length)
+    throw Error("CSV error: " + parsed.errors[0].message);
+  const out: Series = Object.create(null);
+  for (const [i, row] of parsed.data.entries()) {
+    const sym = (row.symbol || row.ticker || "ASSET").trim().toUpperCase();
+    const date = row.date?.trim(),
+      price = Number(adjusted ? row.adjclose || row.adjustedclose : row.close);
+    const bad = (why: string) => Error("Row " + (i + 2) + " · " + why);
+    if (
+      !/^[A-Z0-9.^_/-]{1,25}$/.test(sym) ||
+      !iso(date) ||
+      !isFinite(price) ||
+      price <= 0
+    )
+      throw bad(
+        "Check symbol, YYYY-MM-DD and positive " +
+          (adjusted ? "Adj Close" : "Close") +
+          ".",
+      );
+    const rows = (out[sym] ??= []);
+    if (rows.length && rows.at(-1)!.date >= date)
+      throw bad("Dates must be unique and increasing for " + sym);
+    const record: RecordRow = { date, price };
+    if (rows.at(-1)?.settlement != null)
+      throw bad(
+        "A ticker cannot continue after cash settlement. Use a separate security ID.",
+      );
+    if (row.settlement?.trim()) {
+      if (!isFinite(+row.settlement) || +row.settlement < 0)
+        throw bad("Settlement must be a verified cash amount per unit.");
+      record.settlement = +row.settlement;
+    }
+    if (!adjusted && (row.open || row.high || row.low)) {
+      const open = Number(row.open),
+        high = Number(row.high),
+        low = Number(row.low),
+        volume = row.volume ? Number(row.volume) : undefined;
+      if (
+        ![open, high, low].every((v) => isFinite(v) && v > 0) ||
+        high < Math.max(open, price) ||
+        low > Math.min(open, price) ||
+        (volume !== undefined && (!isFinite(volume) || volume < 0))
+      )
+        throw bad("Invalid candle or volume.");
+      record.bar = { open, high, low, volume };
+    }
+    rows.push(record);
+  }
+  if (!Object.keys(out).length || Object.keys(out).length > 30)
+    throw Error("Use 1–30 symbols per file.");
+  return out;
+}
+export async function fingerprint(value: unknown) {
+  const hash = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(JSON.stringify(value)),
+  );
+  return Array.from(new Uint8Array(hash), (v) =>
+    v.toString(16).padStart(2, "0"),
+  ).join("");
+}
+export async function loadMarket(s: Source, input?: Series): Promise<Market> {
+  if (s.kind === "demo") return demo(s.scenario!);
+  const { symbols, from, to } = s;
+  if (
+    !iso(from) ||
+    !iso(to) ||
+    from < "1970-01-01" ||
+    to > new Date().toISOString().slice(0, 10) ||
+    to <= from ||
+    !symbols.length ||
+    new Set(symbols).size !== symbols.length ||
+    symbols.length > 30
+  )
+    throw Error(
+      "Select distinct assets and a valid range from 1970 through today.",
+    );
+  const monthly =
+    symbols.some((k) => commodities.includes(k)) && s.kind === "archive";
+  if (monthly && !symbols.every((k) => commodities.includes(k)))
+    throw Error(
+      "Monthly benchmarks require a separate run from daily securities.",
+    );
+  const calendar = new Set(await json<string[]>("calendar.json"));
+  const data: Series = input || Object.create(null);
+  const daily = (k: string) =>
+    s.kind === "csv" ? s.calendar === "Daily" : cryptoSymbols.includes(k);
+  if (s.kind === "archive") {
+    for (const sym of symbols) {
+      if (daily(sym) || monthly) {
+        data[sym] = (await json<[string, number][]>(sym + ".json")).map(
+          ([date, price]) => ({ price, date }),
+        );
+        continue;
+      }
+      if (!Object.hasOwn(archives, sym))
+        throw Error(sym + " needs a private CSV.");
+      data[sym] = [];
+      for (let y = +from.slice(0, 4); y <= +to.slice(0, 4); y++) {
+        const file = await json<{
+          prices: {
+            date: string;
+            open: number;
+            hi: number;
+            lo: number;
+            close: number;
+            volume: number;
+          }[];
+        }>(
+          "https://securities-js.github.io/market-data/us/symbol/" +
+            encodeURIComponent(sym) +
+            "/prices/" +
+            y +
+            ".json",
+        );
+        for (const p of file.prices)
+          data[sym].push({
+            date: p.date,
+            price: p.close,
+            bar: { open: p.open, high: p.hi, low: p.lo, volume: p.volume },
+          });
+      }
+    }
+  }
+  const lookup = symbols.map((k) => new Map(data[k]?.map((r) => [r.date, r])));
+  const exits = symbols.map((k) => {
+    const row = data[k]?.at(-1);
+    return row?.settlement != null
+      ? { date: row.date, amount: row.settlement }
+      : null;
+  });
+  const prices: number[][] = [],
+    dates: string[] = [],
+    closed: boolean[][] = [],
+    bars: Market["bars"] = Object.fromEntries(symbols.map((k) => [k, []]));
+  const anyDaily = symbols.some(daily);
+  for (let day = Date.parse(from); day <= Date.parse(to); day += 86400000) {
+    const d = new Date(day).toISOString().slice(0, 10),
+      session = calendar.has(d);
+    if (
+      monthly
+        ? new Date(day + 86400000).getUTCDate() !== 1
+        : !session && !anyDaily
+    )
+      continue;
+    const shut = symbols.map((k) => !monthly && !session && !daily(k));
+    if (shut.some(Boolean) && !prices.length) continue;
+    const row = symbols.map((k, j) => {
+      const record = lookup[j].get(d);
+      bars[k].push(record?.bar || null);
+      const exit = exits[j];
+      if (exit && exit.date < from)
+        throw Error(k + " already settled before the selected dates.");
+      if (exit && d > exit.date) return prices.at(-1)![j];
+      if (shut[j]) return prices.at(-1)![j];
+      if (!record || !Number.isFinite(record.price) || record.price <= 0)
+        throw Error(
+          k +
+            " • missing price on " +
+            d +
+            ". Adjust dates or supply a complete CSV.",
+        );
+      return record.price;
+    });
+    dates.push(d);
+    prices.push(row);
+    closed.push(shut);
+  }
+  if (prices.length < 2) throw Error("Include at least two sessions.");
+  const version = await fingerprint({ symbols, dates, prices, bars, exits });
+  return {
+    dates,
+    symbols,
+    prices,
+    bars,
+    closed,
+    exits,
+    version,
+    monthly,
+    label: monthly
+      ? "Monthly benchmark"
+      : s.kind === "csv"
+        ? "Private CSV · " + (s.adjusted ? "adjusted" : "price only")
+        : "Archive · price only",
+  };
+}
+export function saveAs(name: string, s: string) {
+  const a = document.createElement("a");
+  a.download = name;
+  a.href = URL.createObjectURL(new Blob([s], { type: "text/plain" }));
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+export function validateRun(r: Run, m: Market) {
+  const valid = (n: number, max: number) =>
+    Number.isInteger(n) && n >= 0 && n < max;
+  const numbers = (a: number[]) =>
+    Array.isArray(a) &&
+    a.length === m.symbols.length &&
+    a.every((v) => Number.isFinite(v) && v >= 0 && v <= 1) &&
+    total(a) <= 1.00000001;
+  const order = (a: number[]) =>
+    Array.isArray(a) &&
+    a.length === m.symbols.length &&
+    new Set(a).size === a.length &&
+    a.every((j) => valid(j, m.symbols.length));
+  if (
+    typeof r.title !== "string" ||
+    ![r.capital, r.bps, r.rate].every(Number.isFinite) ||
+    (r.score != null && !Number.isFinite(r.score)) ||
+    (r.finished != null && !["Abandoned", "Completed"].includes(r.finished))
+  )
+    throw Error("Invalid run header");
+  if (
+    r?.v !== 2 ||
+    !["Hardcore", "Personal", "Sandbox"].includes(r.mode) ||
+    !valid(r.clock, m.dates.length) ||
+    !Array.isArray(r.branches) ||
+    r.branches.length > 12 ||
+    !valid(r.active, r.branches.length) ||
+    (r.mode === "Hardcore" && r.branches.length !== 1) ||
+    !(
+      r.capital > 0 &&
+      r.capital <= 1e12 &&
+      r.bps >= 0 &&
+      r.bps < 10000 &&
+      r.rate >= 0 &&
+      r.rate <= 100
+    ) ||
+    r.version !== (m.version || "demo-1")
+  )
+    throw Error("Incompatible save or price version.");
+  for (const b of r.branches) {
+    if (
+      !valid(b.split, r.clock + 1) ||
+      !Array.isArray(b.changes) ||
+      b.changes.length > 5000 ||
+      typeof b.name !== "string"
+    )
+      throw Error("Invalid branch");
+    for (const a of b.changes) {
+      if (
+        !valid(a.at, r.clock + 1) ||
+        (a.order && !numbers(a.order)) ||
+        (a.plan && (!numbers(a.plan.weights) || a.plan.lookback < 2)) ||
+        (a.trade && !valid(a.trade.asset, m.symbols.length))
+      )
+        throw Error("Invalid edit");
+      if (
+        (a.note != null && typeof a.note !== "string") ||
+        (a.cover && !order(a.cover)) ||
+        (a.trade && !Number.isFinite(a.trade.amount))
+      )
+        throw Error("Invalid instruction");
+      if (
+        a.plan &&
+        (!Number.isInteger(a.plan.lookback) ||
+          a.plan.lookback > 999 ||
+          ![...strategies, "Custom rule"].includes(a.plan.strategy) ||
+          !["None", "Daily", "Monthly", "Quarterly", "Yearly"].includes(
+            a.plan.frequency,
+          ))
+      )
+        throw Error("Invalid strategy");
+      if (a.plan?.otherwise) parseRule(a.plan.otherwise, m.symbols);
+      if (a.plan?.rule) parseRule(a.plan.rule, m.symbols);
+      for (const f of a.flows || [])
+        if (
+          !iso(f.date) ||
+          !iso(f.until) ||
+          !Number.isFinite(f.amount) ||
+          !order(f.order) ||
+          !["Proportional", "Priority", "Manual", "Cash only"].includes(
+            f.policy,
+          ) ||
+          !["Once", "Weekly", "Monthly", "Yearly"].includes(f.repeat)
+        )
+          throw Error("Invalid cash flow");
+    }
+  }
+}
+export const storeRun = async (r: Run, m: Market) => {
+  if (r.source?.kind === "csv" && !(await get("csv:" + r.version)))
+    await set("csv:" + r.version, m);
+  await set("run:" + r.id, r);
+  const list = (await get<{ id: string; text: string }[]>("runs")) || [];
+  await set(
+    "runs",
+    [
+      { id: r.id, text: r.mode + " · " + r.title + " · " + m.dates[r.clock] },
+      ...list.filter((x) => x.id !== r.id),
+    ].slice(0, 40),
+  );
+};
+export const listRuns = () => get<{ id: string; text: string }[]>("runs");
+export const removeRun = async (id: string) => {
+  await del("run:" + id);
+  await set(
+    "runs",
+    ((await listRuns()) || []).filter((r) => r.id !== id),
+  );
+};
+export const readRun = (id: string) => get<Run>("run:" + id);
+export async function restore(r: Run, privateFile?: string) {
+  if (r?.v !== 2 || !["gfc", "covid", "inflation", "personal"].includes(r.key))
+    throw Error("Unrecognized save");
+  const s = r.source;
+  if (
+    s &&
+    (!Array.isArray(s.symbols) ||
+      s.symbols.some(
+        (k) => typeof k !== "string" || !/^[A-Z0-9.^_/-]{1,25}$/.test(k),
+      ))
+  )
+    throw Error("Invalid security list");
+  let m: Market | undefined;
+  if (s?.kind === "csv") {
+    m = privateFile
+      ? await loadMarket(s, parseCsv(privateFile, !!s.adjusted))
+      : await get("csv:" + r.version);
+    if (!m) throw Error("Select the matching private CSV alongside this save.");
+  } else if (s?.kind === "archive") m = await loadMarket(s);
+  else if (r.key !== "personal") m = await demo(r.key);
+  if (!m) throw Error("Missing market data");
+  validateRun(r, m);
+  return m;
+}

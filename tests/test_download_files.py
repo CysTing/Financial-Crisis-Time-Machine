@@ -116,7 +116,7 @@ def test_widget_attachment_bytes_save_reopen_complete_and_start_another_attempt(
     app.radio(key="page").set_value("Final Performance Report").run()
     clean(app)
     save_and_reopen(app, attachments, tmp_path / "new-attempt", False)
-    assert pd.Timestamp(json.loads((tmp_path / "new-attempt/financial-time-machine-passport.json").read_text())["as_of"]) != original.current_date
+    assert pd.Timestamp(json.loads((tmp_path / "new-attempt/financial-time-machine-passport.json").read_text(encoding="utf-8"))["as_of"]) != original.current_date
 
 
 def test_research_recovers_oversized_legacy_inputs_without_touching_replay():

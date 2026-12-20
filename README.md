@@ -1,5 +1,9 @@
 # FINANCIAL TIME MACHINE
 
+[Launch the browser simulator](https://cysting.github.io/Financial-Crisis-Time-Machine/) · [Data coverage, saves and methodology](web/README.md)
+
+Select **Sandbox** and **Enter 2008**. At the terminal, choose **Fork here → All cash → Create timeline**. Advance to the next close to see the sale and compare both paths. Campaign prices are synthetic. Use **Personal simulator** for historical series or a private CSV.
+
 Streamlit app link: https://cysting-financial-crisis.streamlit.app/
 ### Would Your Strategy Survive 2008?
 

@@ -1,0 +1,821 @@
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { createRoot } from "react-dom/client";
+import { gsap } from "gsap";
+import { Play, Pause, GitFork, ChevronRight } from "lucide-react";
+import { Audio, Brand, Dial, DateFace } from "./Dial.tsx";
+import Atmosphere from "./Atmosphere.tsx";
+import { blend, tone } from "./sound.ts";
+import { Panel, Personal, Library } from "./Setup.tsx";
+import { Editor } from "./Edit.tsx";
+import { Plot, Arc, colors } from "./Charts.tsx";
+import { saveAs, storeRun } from "./data.ts";
+import {
+  modes,
+  edit,
+  total,
+  clamp,
+  dateText,
+  pct,
+  money,
+  score,
+  type Run,
+  type Market,
+  type Result,
+} from "./model.ts";
+import "./app.css";
+import "./terminal.css";
+const Lab = lazy(() => import("./Lab.tsx"));
+type Session = { r: Run; m: Market };
+type State = Session & { results: Result[]; benchmark: Result };
+let saveQueue = Promise.resolve();
+function App() {
+  const [session, setSession] = useState<Session>(),
+    [current, C] = useState<State>(),
+    [modal, M] = useState(""),
+    [error, E] = useState(""),
+    [intro, I] = useState(false);
+  const worker = useRef<Worker | null>(null),
+    loaded = useRef<Market | null>(null),
+    seq = useRef(0);
+  function home() {
+    seq.current++;
+    setSession(undefined);
+    C(undefined);
+    E("");
+    M("");
+    I(false);
+  }
+  function start(r: Run, m: Market) {
+    M("");
+    I(
+      modal !== "Saved runs" &&
+        !matchMedia("(prefers-reduced-motion: reduce)").matches,
+    );
+    setSession({ r, m });
+  }
+  useEffect(() => {
+    if (!session) return;
+    const { r, m } = session;
+    const id = ++seq.current;
+    const w = (worker.current ??= new Worker(
+      new URL("./worker.ts", import.meta.url),
+      { type: "module" },
+    ));
+    w.onerror = () => E("Replay worker failed. Reopen the simulator.");
+    w.onmessage = ({ data }) => {
+      if (data.id !== seq.current) return;
+      if (data.error) {
+        E(data.error);
+        return;
+      }
+      const run = { ...r, clock: data.end };
+      C({ m, r: run, results: data.results, benchmark: data.benchmark });
+      saveQueue = saveQueue
+        .then(() => storeRun(run, m))
+        .catch(() =>
+          E("Autosave unavailable. Open Report and download a portable save."),
+        );
+    };
+    w.postMessage({ id, r, m: loaded.current === m ? undefined : m });
+    loaded.current = m;
+  }, [session]);
+  return (
+    <>
+      <Audio />
+      {current ? (
+        <Terminal
+          key={current.r.id}
+          {...current}
+          home={home}
+          intro={intro}
+          skip={() => I(false)}
+          update={(r) => setSession({ r, m: current.m })}
+        />
+      ) : (
+        <Dial open={M} start={start} />
+      )}
+      {modal === "Saved runs" && <Library start={start} close={() => M("")} />}
+      {modal === "Personal simulator" && (
+        <Personal start={start} close={() => M("")} />
+      )}
+      {error && (
+        <button className="alert" onClick={() => E("")}>
+          {error}　×
+        </button>
+      )}
+    </>
+  );
+}
+function Terminal({
+  m,
+  r,
+  results,
+  benchmark,
+  home,
+  intro,
+  skip,
+  update,
+}: State & {
+  home: () => void;
+  intro: boolean;
+  skip: () => void;
+  update: (r: Run) => void;
+}) {
+  const [modal, M] = useState(""),
+    [tab, T] = useState("Allocation"),
+    [mode, K] = useState(0),
+    [playing, P] = useState(false),
+    [speed, V] = useState(1),
+    [range, Z] = useState<[number, number]>([
+      Math.max(0, r.clock - (m.monthly ? 12 : 29)),
+      r.clock,
+    ]),
+    [at, A] = useState(r.clock),
+    [duration, U] = useState(m.monthly ? "1Y" : "1M"),
+    [paused, Q] = useState(false);
+  const host = useRef<HTMLElement>(null),
+    tl = useRef<gsap.core.Timeline | null>(null);
+  const b = r.branches[r.active],
+    path = results[r.active],
+    p = path.points[Math.min(at, r.clock)] || path.points.at(-1)!,
+    last = path.points.at(-1)!,
+    clock = r.clock,
+    end = m.dates.length - 1;
+  const hard = r.mode === "Hardcore",
+    locked = !!r.finished,
+    done = clock === end,
+    alt = r.active ? 0 : 1,
+    other = results[alt]?.points[Math.min(at, clock)];
+  const base = other || benchmark.points[Math.min(at, clock)],
+    gap = p.value - base.value,
+    summary = score(path.points, benchmark.points, m.monthly ? 12 : 252);
+  const trades = path.fills.filter((f) => f.date <= m.dates[at]),
+    trade = trades.at(-1);
+  const view = {
+    r,
+    m,
+    results,
+    range: [Math.min(range[0], clock), Math.min(range[1], clock)] as [
+      number,
+      number,
+    ],
+    at: Math.min(at, clock),
+    select: (i: number) => {
+      P(false);
+      A(i);
+      tone();
+    },
+    zoom: (z: [number, number]) => {
+      U("");
+      Z(z);
+    },
+  };
+  const wait = results.findIndex((s) => s.points.at(-1)?.manual);
+  const step = (amount = 1) => {
+    if (done || locked || wait !== -1) {
+      P(false);
+      return;
+    }
+    const n = Math.min(end, clock + amount);
+    A(n);
+    Z(([lo, hi]) => [Math.max(0, n - Math.max(29, hi - lo)), n]);
+    update({ ...r, clock: n });
+  };
+  function open(v: string, tab = "Allocation") {
+    P(false);
+    T(tab);
+    M(v);
+    tone();
+  }
+  function finish() {
+    const abandoned = !done;
+    if (
+      abandoned &&
+      !confirm("Abandon this attempt without a score and unlock Sandbox?")
+    )
+      return;
+    update({
+      ...r,
+      finished: abandoned ? "Abandoned" : "Completed",
+      score: abandoned ? undefined : summary.score,
+    });
+    M("Report");
+  }
+  useEffect(() => {
+    if (!intro) return;
+    const ctx = gsap.context(() => {
+      const timeline = (tl.current = gsap.timeline({ onComplete: skip }));
+      const panels = [".chartPanel", ".inspector", ".playback"];
+      gsap.set([...panels, ".bar"], { opacity: 0 });
+      panels.forEach((name, i) => {
+        const el = host.current!.querySelector(name) as HTMLElement;
+        const rect = el.getBoundingClientRect();
+        const offset = {
+          x: window.innerWidth / 2 - rect.left - rect.width / 2,
+          y: window.innerHeight / 2 - rect.top - rect.height / 2,
+          scale: i === 1 ? 1.08 : i === 2 ? 0.94 : 0.96,
+        };
+        const t = [0, 2.7, 5.25][i];
+        timeline.call(
+          () => {
+            tone("lock");
+            blend(i === 2 ? 0.6 : 0.24, 0.54, i === 1 ? 0.7 : 0.16);
+          },
+          [],
+          t,
+        );
+        timeline.fromTo(
+          name,
+          { ...offset, opacity: 0, scale: 0.7, filter: "blur(12px)" },
+          {
+            ...offset,
+            opacity: 1,
+            filter: "blur(0px)",
+            duration: 0.72,
+            ease: "power3.out",
+          },
+          t,
+        );
+        if (i !== 2)
+          timeline.to(
+            name,
+            {
+              opacity: 0,
+              scale: offset.scale * 1.13,
+              filter: "blur(7px)",
+              duration: 0.4,
+            },
+            t + 2.1,
+          );
+        timeline.to(
+          name,
+          {
+            opacity: 1,
+            x: 0,
+            y: 0,
+            scale: 1,
+            filter: "none",
+            duration: 1.35,
+            ease: "power3.inOut",
+          },
+          7.65,
+        );
+      });
+      timeline.to(".bar", { opacity: 1, duration: 0.62 }, 8.48);
+    }, host);
+    return () => {
+      ctx.revert();
+      tl.current = null;
+    };
+  }, [intro]);
+  useEffect(() => {
+    if (!intro) {
+      blend(0.07, Math.min(0.52, -last.draw * 2), 0.025);
+      if (last.draw < -0.15) tone("storm");
+    }
+  }, [intro, Math.floor(last.draw * 10)]);
+  useEffect(() => {
+    if (trade?.date === m.dates[clock] && !intro) tone("fill");
+  }, [clock, trade?.date]);
+  useEffect(() => {
+    if (done || wait !== -1) {
+      P(false);
+      return;
+    }
+    if (!playing || intro || modal) return;
+    const id = setTimeout(
+      () => step(speed > 4 ? 5 : 1),
+      Math.max(95, 730 / speed),
+    );
+    return () => clearTimeout(id);
+  }, [playing, speed, r, intro, modal]);
+  useEffect(() => {
+    if (at > clock) A(clock);
+    if (range[1] > clock) Z([Math.max(0, clock - 29), clock]);
+  }, [clock]);
+  const editor = modal === "Fork here" || modal === "Manage";
+  const close = () => M("");
+  function go(v: Run) {
+    tone("queue");
+    A(v.clock);
+    update(v);
+  }
+  function showRange(s: string) {
+    U(s);
+    Z([
+      s === "YTD"
+        ? m.dates.findIndex((x) => x.slice(0, 4) === m.dates[clock].slice(0, 4))
+        : s === "All"
+          ? 0
+          : Math.max(
+              0,
+              clock -
+                ({
+                  "1M": 29,
+                  "3M": 65,
+                  "6M": 130,
+                  "1Y": 12,
+                  "5Y": 60,
+                  "10Y": 120,
+                }[s] || 0),
+            ),
+      clock,
+    ]);
+  }
+  return (
+    <main ref={host} className={"terminal " + (intro ? "entering" : "")}>
+      <Atmosphere cursor={0.82} water={0.11} />
+      <header className="bar">
+        <Brand onClick={home} />
+        <nav className="nav">
+          {["Replay", "Lab", "Report"].map((v, i) => (
+            <button
+              key={v}
+              aria-label={v}
+              aria-pressed={i === 0 ? mode === 0 : i === 1 && mode > 0}
+              onClick={() =>
+                i ? open(i === 1 ? "Analysis lab" : "Report") : K(0)
+              }
+            >
+              {v}
+            </button>
+          ))}
+        </nav>
+        <div className="source">
+          <b>{r.mode}</b>
+          <span> /　{m.label}</span>
+        </div>
+      </header>
+      <div className="desk">
+        <section className="chartPanel">
+          <div className="chartHead">
+            <button
+              className="sectionTitle"
+              onClick={() => open("Analysis lab")}
+            >
+              {mode ? modes[mode] : "Portfolio value"} ﹀
+            </button>
+            <div className="ranges">
+              {(m.monthly
+                ? ["1Y", "5Y", "10Y", "All"]
+                : ["1M", "3M", "6M", "YTD", "All"]
+              ).map((s) => (
+                <button
+                  key={s}
+                  aria-pressed={duration === s}
+                  onClick={() => showRange(s)}
+                >
+                  {s}
+                </button>
+              ))}
+            </div>
+          </div>
+          {mode === 0 ? (
+            <Plot {...view} />
+          ) : (
+            <Suspense fallback={<p>Loading charts…</p>}>
+              <Lab key={mode} mode={mode} {...view} />
+            </Suspense>
+          )}
+        </section>
+        <aside className="inspector">
+          <DateFace
+            day={m.dates[Math.min(at, clock)]}
+            click={() => open("Inspect date")}
+          />
+          <button className="gap" onClick={() => open("Decision attribution")}>
+            <strong>
+              {gap > 0 ? "+" : ""}
+              {money(gap)}
+            </strong>
+            <span className="cap">
+              {Math.abs(gap) < 0.005
+                ? "Paths aligned"
+                : gap > 0
+                  ? b.name + " ahead"
+                  : (other ? r.branches[alt].name : m.symbols[0]) + " ahead"}
+            </span>
+          </button>
+          <div className="branches">
+            {r.branches.map((k, j) => (
+              <button
+                key={j}
+                onClick={() => {
+                  update({ ...r, active: j });
+                  tone();
+                }}
+                aria-pressed={j === r.active}
+              >
+                <span style={{ color: colors[j] }}>
+                  {String.fromCharCode(65 + j)}　{k.name}
+                </span>
+                <b>
+                  {money(
+                    (results[j].points[at] || results[j].points.at(-1)!).value,
+                  )}
+                </b>
+              </button>
+            ))}
+            {!other && (
+              <div>
+                <span>Ref · {m.symbols[0]}</span>
+                <span>{money(base.value)}</span>
+              </div>
+            )}
+          </div>
+          <button
+            className="tradeInfo"
+            onClick={() => open("Decision attribution")}
+          >
+            <span className="cap">Trade / decision</span>
+            <span>{trade?.reason || p.plan.strategy}</span>
+            <span>
+              {trade
+                ? "Decision · " + dateText(trade.signal)
+                : "Pending first trade"}
+            </span>
+            <span>
+              {trade && p.cash >= p.value - 0.001
+                ? "Sold to cash · " + dateText(trade.date)
+                : trade
+                  ? trade.asset +
+                    " " +
+                    (trade.amount > 0 ? "bought" : "sold") +
+                    " · " +
+                    dateText(trade.date)
+                  : "No fills yet"}
+            </span>
+            {p.pending && <small className="gold">Queued · {p.pending}</small>}
+            {p.notice && <small>{p.notice}</small>}
+            {p.owed > 0 && (
+              <small className="gold">Unpaid · {money(p.owed)}</small>
+            )}
+          </button>
+          <div className="ticket">
+            {wait !== -1 ? (
+              <button
+                className="fork"
+                onClick={() => {
+                  update({ ...r, active: wait });
+                  A(clock);
+                  open("Manage", "Fund withdrawal");
+                }}
+              >
+                Fund withdrawal
+              </button>
+            ) : hard ? (
+              <button
+                className="fork"
+                onClick={() =>
+                  locked ? open("Report") : done ? finish() : open("Manage")
+                }
+                disabled={at !== clock && !locked}
+              >
+                {locked ? "Open result" : done ? "Finish run" : "Make decision"}
+              </button>
+            ) : (
+              <button
+                className="fork"
+                onClick={() => open("Fork here")}
+                disabled={at === end || r.branches.length >= 12}
+              >
+                <GitFork size={20} /> Fork here
+              </button>
+            )}
+            <div className="row spread">
+              {!hard && (
+                <button
+                  disabled={at !== clock || done}
+                  onClick={() => open("Manage")}
+                >
+                  Trade / strategy
+                </button>
+              )}
+              {r.mode === "Personal" && (
+                <button
+                  disabled={at !== clock}
+                  onClick={() => open("Manage", "Cash flows")}
+                >
+                  Cash flows
+                </button>
+              )}
+              {hard && !locked && (
+                <button onClick={finish}>
+                  {done ? "Save score" : "End attempt"}
+                </button>
+              )}
+              <button onClick={() => open("Report")}>Journal</button>
+            </div>
+          </div>
+        </aside>
+      </div>
+      <section className="playback">
+        <Arc {...view} />
+        <div className="playControls">
+          <button
+            className="play"
+            aria-label={playing ? "Pause market" : "Play market"}
+            disabled={locked || done || wait !== -1}
+            onClick={() => P(!playing)}
+          >
+            {playing ? (
+              <Pause fill="currentColor" />
+            ) : (
+              <Play fill="currentColor" />
+            )}
+          </button>
+          <select
+            aria-label="Playback speed"
+            value={speed}
+            onChange={(e) => V(+e.target.value)}
+          >
+            {[1, 2, 4, 10, 30].map((k) => (
+              <option key={k} value={k}>
+                {k}×
+              </option>
+            ))}
+          </select>
+        </div>
+        <button
+          className="next"
+          disabled={wait !== -1}
+          onClick={() => {
+            P(false);
+            if (at !== clock) {
+              A(clock);
+              return;
+            }
+            if (done || locked) {
+              if (hard && !locked) finish();
+              else open("Report");
+            } else {
+              tone();
+              step();
+            }
+          }}
+        >
+          {at !== clock
+            ? "Latest"
+            : done || locked
+              ? "Results"
+              : m.monthly
+                ? "Next mo."
+                : "Next day"}{" "}
+          <Play fill="currentColor" size={18} />
+        </button>
+        <div className="bottom">
+          <button onClick={() => open("Inspect date")}>
+            Inspect · {dateText(m.dates[Math.min(at, clock)])}
+          </button>
+          <span>
+            {m.label}　/　{r.bps} bps
+          </span>
+          <span>
+            {locked ? r.finished : "Clock · " + dateText(m.dates[clock])}
+          </span>
+        </div>
+      </section>
+      {intro && (
+        <div className="skip">
+          <button
+            onClick={() => {
+              Q(!paused);
+              paused ? tl.current?.resume() : tl.current?.pause();
+            }}
+          >
+            {paused ? "Resume" : "Pause"}
+          </button>
+          <button onClick={skip}>Skip entrance　›</button>
+        </div>
+      )}
+      {editor && (
+        <Editor
+          m={m}
+          r={r}
+          p={p}
+          at={at}
+          close={close}
+          fork={modal === "Fork here"}
+          update={go}
+          initial={tab}
+        />
+      )}
+      {modal && !editor && (
+        <Panel title={modal} close={close}>
+          {modal === "Analysis lab" &&
+            modes.map((v, i) => (
+              <button
+                className="option"
+                key={v}
+                onClick={() => {
+                  K(i);
+                  tone();
+                  close();
+                }}
+              >
+                0{i + 1}　{v}
+                <ChevronRight size={18} />
+              </button>
+            ))}
+          {modal === "Inspect date" && (
+            <>
+              <label>
+                Revealed through {dateText(m.dates[clock])}
+                <input
+                  type="date"
+                  value={m.dates[at]}
+                  min={m.dates[0]}
+                  max={m.dates[clock]}
+                  onChange={(e) => {
+                    const n = m.dates.findIndex((d) => d >= e.target.value);
+                    if (n >= 0 && n <= clock) A(n);
+                  }}
+                />
+              </label>
+              <input
+                type="range"
+                aria-label="Inspect session"
+                min={0}
+                max={clock}
+                value={at}
+                onChange={(e) => A(+e.target.value)}
+              />
+              <p>
+                Inspecting {dateText(m.dates[at])}. The market clock stays
+                fixed.
+              </p>
+              <button
+                className="primary"
+                onClick={() => {
+                  Z([Math.max(0, at - 20), Math.min(clock, at + 10)]);
+                  close();
+                }}
+              >
+                View selection
+              </button>
+            </>
+          )}
+          {modal === "Decision attribution" && (
+            <>
+              <h3>
+                {b.name} vs {other ? r.branches[alt].name : m.symbols[0]} ·{" "}
+                {dateText(m.dates[at])}
+              </h3>
+              {m.symbols.map((s, i) => (
+                <div key={i} className="row spread">
+                  <span>
+                    {s} · Held {money(p.held[i])}
+                  </span>
+                  <span>Δ {money(p.pnl[i] - base.pnl[i], 2)}</span>
+                </div>
+              ))}
+              <p>
+                Cash {money(p.cash)} · Net contribution difference{" "}
+                {money(p.net - base.net, 2)} · Fee effect{" "}
+                {money(base.fees - p.fees, 2)} · Interest difference{" "}
+                {money(p.interest - base.interest, 2)}
+              </p>
+              <h3>Total gap {money(gap, 2)}</h3>
+              <p>
+                {p.plan.strategy} · {p.plan.frequency}　
+                {p.pending && "Pending " + p.pending}
+              </p>
+              {trade && (
+                <p>
+                  Last fill · {trade.reason} · Signalled {trade.signal} ·
+                  Executed {trade.date}
+                </p>
+              )}
+              {(p.pending || p.owed > 0) && at === clock && !locked && (
+                <button
+                  className="action"
+                  onClick={() => {
+                    go(edit(r, { at, cancel: true }));
+                    close();
+                  }}
+                >
+                  Cancel pending instruction
+                </button>
+              )}
+            </>
+          )}
+          {modal === "Report" && (
+            <>
+              <h3>
+                {b.name} · {dateText(m.dates[clock])} · {m.label}
+              </h3>
+              <p>
+                Value {money(last.value, 2)}　 P&L {money(last.profit, 2)}　
+                Costs {money(last.fees, 2)}
+                <br />
+                Return {pct(summary.ret)}　 Drawdown {pct(summary.dd)}　 Sharpe{" "}
+                {isFinite(summary.sharpe) ? summary.sharpe.toFixed(2) : "—"}
+              </p>
+              <p>
+                Benchmark · {m.symbols[0]} buy and hold　/　Rate {r.rate}% on
+                idle cash　/　{r.bps} bps per side
+              </p>
+              {hard && (
+                <>
+                  <h3>
+                    {r.finished || "In progress"}{" "}
+                    {r.score != null
+                      ? " · " + r.score.toFixed(1) + " / 100"
+                      : ""}
+                  </h3>
+                  <p>
+                    35% preservation · 35% drawdown · 15% Sharpe · 15% relative
+                    performance. Personal simulation score only.
+                  </p>
+                  {locked ? (
+                    <button
+                      className="primary"
+                      onClick={() => {
+                        update({
+                          ...r,
+                          id: crypto.randomUUID(),
+                          mode: "Sandbox",
+                          finished: undefined,
+                          score: undefined,
+                        });
+                        close();
+                      }}
+                    >
+                      Open Sandbox copy
+                    </button>
+                  ) : (
+                    <button className="action" onClick={finish}>
+                      {done
+                        ? "Complete and score"
+                        : "Abandon and unlock Sandbox"}
+                    </button>
+                  )}
+                </>
+              )}
+              <div className="row">
+                <button
+                  className="primary"
+                  onClick={() =>
+                    saveAs(
+                      "time-machine-" + m.dates[clock] + ".json",
+                      JSON.stringify(r),
+                    )
+                  }
+                >
+                  Download save
+                </button>
+                <button
+                  className="action"
+                  onClick={() =>
+                    saveAs(
+                      "journal.csv",
+                      [
+                        "Signal,Date,Symbol,Notional,Fee",
+                        ...path.fills.map((f) =>
+                          [f.signal, f.date, f.asset, f.amount, f.fee].join(
+                            ",",
+                          ),
+                        ),
+                      ].join("\n"),
+                    )
+                  }
+                >
+                  Trade CSV
+                </button>
+                <button className="action" onClick={home}>
+                  Return to dial
+                </button>
+              </div>
+              <small>
+                Local autosave · Imports require the original CSV on another
+                device. Educational simulation.{" "}
+                {m.monthly &&
+                  "Monthly averages from DataHub / World Bank / US EIA. Hypothetical benchmark units."}{" "}
+                {m.label.includes("Archive") &&
+                  "USD price history via securities-js (CC BY 4.0) and Coin Metrics (CC BY-NC 4.0). No dividends added."}
+              </small>
+              <h3>Journal / {path.fills.length} fills</h3>
+              {[...path.fills]
+                .reverse()
+                .slice(0, 150)
+                .map((f, i) => (
+                  <div key={i}>
+                    <div className="row spread">
+                      <span>
+                        {f.signal} → {f.date}　{f.asset}
+                      </span>
+                      <b>{money(f.amount, 2)}</b>
+                    </div>
+                    <small>
+                      {f.reason} · Fee {money(f.fee, 2)}
+                    </small>
+                  </div>
+                ))}
+            </>
+          )}
+        </Panel>
+      )}
+    </main>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);
