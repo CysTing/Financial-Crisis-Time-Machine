@@ -2,7 +2,9 @@
 
 [Launch the browser simulator](https://cysting.github.io/Financial-Crisis-Time-Machine/) · [Data coverage, saves and methodology](web/README.md)
 
-Select **Sandbox** and **Enter 2008**. At the terminal, choose **Fork here → All cash → Create timeline**. Advance to the next close to see the sale and compare both paths. Campaign prices are synthetic. Use **Personal simulator** for historical series or a private CSV.
+Select **Sandbox** and **Enter 2008**. At the terminal, choose **Fork here → All cash → Create timeline**. Advance to the next close to see the sale and compare both paths. The three browser campaigns default to historical closes. **Campaign data** keeps the synthetic demos available. **Personal simulator** offers a fixed US archive through 31 December 2025 and private CSV import. See the [coverage audit](https://cysting.github.io/Financial-Crisis-Time-Machine/coverage.json) for availability.
+
+## Original Python edition
 
 Streamlit app link: https://cysting-financial-crisis.streamlit.app/
 ### Would Your Strategy Survive 2008?

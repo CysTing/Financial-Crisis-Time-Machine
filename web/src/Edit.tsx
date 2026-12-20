@@ -31,13 +31,19 @@ export function Editor({ m, r, p, at, close, update, fork, initial }: Props) {
     [err, E] = useState(""),
     [amount, A] = useState(1000),
     [buy, B] = useState(1),
-    [asset, J] = useState(0);
+    [asset, J] = useState(0),
+    [note, annotate] = useState("");
   const [w, W] = useState(
     p.held.map((x) => +((x / (p.value || 1)) * 100).toFixed(2)),
   );
   const [strategy, S] = useState("Buy and Hold"),
     [frequency, F] = useState("None"),
     [n, L] = useState(50);
+  const [cadence, setCadence] = useState(
+      p.plan.rule ? p.plan.frequency : "Daily",
+    ),
+    [reverse, setReverse] = useState(p.plan.otherwise ?? ""),
+    [saved, Saved] = useState("");
   const [formulaMode, G] = useState(false),
     [expr, X] = useState(
       p.plan.rule ||
@@ -57,6 +63,51 @@ export function Editor({ m, r, p, at, close, update, fork, initial }: Props) {
     conditions = parseRule(expr, m.symbols);
   } catch (e) {
     issue = String(e);
+  }
+  let reverseIssue = "";
+  if (reverse)
+    try {
+      parseRule(reverse, m.symbols);
+    } catch (e) {
+      reverseIssue = String(e);
+    }
+  const presetKey = "ftm:preset:" + m.symbols.join("|");
+  function preset(save: boolean) {
+    try {
+      if (save) {
+        if (
+          issue ||
+          reverseIssue ||
+          total(w) > 100.0000001 ||
+          w.some((x) => x < 0)
+        )
+          throw Error("Check your formula and weights.");
+        localStorage.setItem(
+          presetKey,
+          JSON.stringify({ expr, reverse, w, cadence }),
+        );
+        Saved("Saved locally for these assets.");
+      } else {
+        const data = JSON.parse(localStorage.getItem(presetKey) || "null");
+        if (
+          !data ||
+          !Array.isArray(data.w) ||
+          data.w.length !== w.length ||
+          !data.w.every(Number.isFinite) ||
+          !["Daily", "Monthly", "Quarterly", "Yearly"].includes(data.cadence)
+        )
+          throw Error("No compatible preset for these assets.");
+        parseRule(data.expr, m.symbols);
+        if (data.reverse) parseRule(data.reverse, m.symbols);
+        X(data.expr);
+        W(data.w);
+        setReverse(data.reverse || "");
+        setCadence(data.cadence);
+        Saved("Preset loaded. Confirm to apply it.");
+      }
+    } catch (e) {
+      Saved(String(e));
+    }
   }
   function modify(i: number, change: Partial<Condition>) {
     X(formula(conditions.map((c, k) => (k === i ? { ...c, ...change } : c))));
@@ -109,12 +160,13 @@ export function Editor({ m, r, p, at, close, update, fork, initial }: Props) {
           a.plan = { ...plan, strategy: "Buy and Hold", frequency: "None" };
           if (!title && fork) title = total(w) === 0 ? "Cash" : "Custom";
         } else if (tab === "Rule") {
-          if (issue) throw Error(issue);
+          if (issue || reverseIssue) throw Error(issue || reverseIssue);
           a.plan = {
             ...plan,
             rule: expr,
             strategy: "Custom rule",
-            frequency: "Daily",
+            frequency: cadence,
+            otherwise: reverse || undefined,
           };
         } else {
           if (n < 2 || n > 999 || !Number.isInteger(n))
@@ -122,6 +174,7 @@ export function Editor({ m, r, p, at, close, update, fork, initial }: Props) {
           a.plan = plan;
         }
       }
+      if (note.trim()) a.note = note.trim();
       update(edit(r, a, fork, title));
       close();
     } catch (e) {
@@ -272,7 +325,7 @@ export function Editor({ m, r, p, at, close, update, fork, initial }: Props) {
                 .filter(
                   (s) =>
                     s !== "Traditional 60/40" ||
-                    (m.symbols.includes("SPY") && m.symbols.includes("AGG")),
+                    basePlan(m).strategy === "Traditional 60/40",
                 )
                 .map((s) => (
                   <option key={s}>{s}</option>
@@ -307,7 +360,29 @@ export function Editor({ m, r, p, at, close, update, fork, initial }: Props) {
             >
               {formulaMode ? "Visual builder" : "Advanced formula"}
             </button>
-            <small>AND groups are evaluated before OR.</small>
+            <label>
+              Check rule
+              <select
+                value={cadence}
+                onChange={(e) => setCadence(e.target.value)}
+              >
+                {["Daily", "Monthly", "Quarterly", "Yearly"].map((k) => (
+                  <option key={k} value={k}>
+                    {k === "Daily" ? "Every close" : k}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button className="action" onClick={() => preset(true)}>
+              Save preset
+            </button>
+            <button className="action" onClick={() => preset(false)}>
+              Load preset
+            </button>
+            {saved && <small role="status">{saved}</small>}
+            <small>
+              Group conditions with parentheses in formulas. AND runs before OR.
+            </small>
           </div>
           {formulaMode || issue ? (
             <textarea
@@ -347,20 +422,49 @@ export function Editor({ m, r, p, at, close, update, fork, initial }: Props) {
                     <option key={s}>{s}</option>
                   ))}
                 </select>
-                SMA{" "}
-                <input
-                  aria-label="Sessions"
-                  style={{ width: 80 }}
-                  type="number"
-                  min={2}
-                  max={999}
-                  value={c.n}
+                <select
+                  aria-label="Indicator"
+                  value={c.kind}
                   onChange={(e) =>
                     modify(i, {
-                      n: Math.max(2, Math.min(999, +e.target.value)),
+                      kind: e.target.value,
+                      level: e.target.value === "rsi" ? 70 : 100,
                     })
                   }
-                />
+                >
+                  <option value="sma">SMA</option>
+                  <option value="rsi">RSI</option>
+                  <option value="price">Price</option>
+                </select>
+                {c.kind !== "price" && (
+                  <input
+                    aria-label="Sessions"
+                    style={{ width: 80 }}
+                    type="number"
+                    min={2}
+                    max={999}
+                    value={c.n}
+                    onChange={(e) =>
+                      modify(i, {
+                        n: Math.max(2, Math.min(999, +e.target.value)),
+                      })
+                    }
+                  />
+                )}
+                {c.kind !== "sma" && (
+                  <input
+                    aria-label="Threshold"
+                    style={{ width: 88 }}
+                    type="number"
+                    step="any"
+                    min={0}
+                    max={c.kind === "rsi" ? 100 : 1e12}
+                    value={c.level}
+                    onChange={(e) =>
+                      modify(i, { level: Math.max(0, +e.target.value) })
+                    }
+                  />
+                )}
                 {i > 0 && (
                   <button
                     onClick={() =>
@@ -373,13 +477,69 @@ export function Editor({ m, r, p, at, close, update, fork, initial }: Props) {
               </div>
             ))
           )}
+          {formulaMode && (
+            <small>
+              Example · above(rsi(close({m.symbols[0]}), 14), 70) ||
+              below(close({m.symbols[0]}), 50)
+            </small>
+          )}
+          {!issue && !formulaMode && (
+            <code style={{ overflowWrap: "anywhere" }}>
+              {formula(conditions)}
+            </code>
+          )}
+          <div className="row">
+            <button
+              className="action"
+              onClick={() => {
+                X(
+                  "crossesBelow(close(" +
+                    m.symbols[0] +
+                    "), sma(close(" +
+                    m.symbols[0] +
+                    "), 50))",
+                );
+                setReverse(
+                  "crossesAbove(close(" +
+                    m.symbols[0] +
+                    "), sma(close(" +
+                    m.symbols[0] +
+                    "), 50))",
+                );
+                setCadence("Daily");
+                W(m.symbols.map(() => 0));
+              }}
+            >
+              50-session exit &amp; re-entry
+            </button>
+          </div>
+          <label>
+            Optional return signal · restore{" "}
+            {basePlan(m).strategy === "Traditional 60/40"
+              ? "60/40"
+              : m.symbols[0]}
+            <input
+              value={reverse}
+              onChange={(e) => setReverse(e.target.value)}
+              placeholder="Leave empty to hold positions"
+            />
+          </label>
+          {reverseIssue && <p className="error">{reverseIssue}</p>}
           {issue ? (
             <p className="error">{issue}</p>
           ) : (
             <>
               <small>
-                {testRule(conditions, m, at).hit ? "Triggered" : "Waiting"} ·{" "}
-                {testRule(conditions, m, at).detail} · Holds otherwise.
+                At {m.dates[at]} ·{" "}
+                {testRule(conditions, m, at).hit
+                  ? "Target condition met"
+                  : "Target condition unmet"}{" "}
+                · {testRule(conditions, m, at).detail} ·{" "}
+                {reverse &&
+                !reverseIssue &&
+                testRule(parseRule(reverse, m.symbols), m, at).hit
+                  ? "Return condition met. Primary target has priority."
+                  : "Hold when neither matches."}
               </small>
               {conditions.length < 8 && (
                 <button
@@ -388,7 +548,7 @@ export function Editor({ m, r, p, at, close, update, fork, initial }: Props) {
                     X(
                       formula([
                         ...conditions,
-                        { ...conditions[0], join: "&&" },
+                        { ...conditions[0], join: "&&", open: 0, close: 0 },
                       ]),
                     )
                   }
@@ -584,6 +744,15 @@ export function Editor({ m, r, p, at, close, update, fork, initial }: Props) {
           {err}
         </p>
       )}
+      <label>
+        Decision journal · optional
+        <input
+          value={note}
+          maxLength={180}
+          onChange={(e) => annotate(e.target.value)}
+          placeholder="Why make this decision now?"
+        />
+      </label>
       <button className="primary" onClick={submit}>
         {fork
           ? "Create timeline"

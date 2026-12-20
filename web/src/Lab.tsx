@@ -16,6 +16,7 @@ import { CanvasRenderer } from "echarts/renderers";
 import type { View } from "./Charts.tsx";
 import { colors } from "./Charts.tsx";
 import { avg, sd, total, score, money, pct, dateText } from "./model.ts";
+import { publicationSession } from "./marketMath.ts";
 import events from "./events.json";
 charts.use([
   CanvasRenderer,
@@ -85,7 +86,17 @@ export default function Lab({
     list = visibleEvents(m.dates[0], m.dates[r.clock]);
   const choice = menus[mode][kind];
   const bars = m.bars?.[sym],
-    candles = !!bars && bars.slice(lo, hi + 1).every(Boolean);
+    candles =
+      !!bars &&
+      bars
+        .slice(lo, hi + 1)
+        .every(
+          (bar) =>
+            bar &&
+            Number.isFinite(bar.open) &&
+            Number.isFinite(bar.low) &&
+            Number.isFinite(bar.high),
+        );
   const year = m.monthly ? 12 : m.daily ? 365 : 252;
   const histogram = mode === 2 && kind === 5;
   let status = "";
@@ -269,6 +280,10 @@ export default function Lab({
         );
     } else if (mode === 3) {
       const sectors: Record<string, string> = {
+        VTSMX: "Broad equity",
+        VBTLX: "Bonds",
+        KO: "Consumer staples",
+        JNJ: "Health care",
         SPY: "Broad equity",
         QQQ: "Broad equity",
         AGG: "Bonds",
@@ -281,6 +296,17 @@ export default function Lab({
         MSFT: "Technology",
         AMZN: "Consumer",
         JPM: "Financials",
+        BNB: "Crypto",
+        LINK: "Crypto",
+        DOT: "Crypto",
+        SOL: "Crypto",
+        AVAX: "Crypto",
+        XMR: "Crypto",
+        XLM: "Crypto",
+        BCH: "Crypto",
+        SILVER: "Silver",
+        GOLD: "Gold",
+        WTI: "Oil",
         BTC: "Crypto",
         ETH: "Crypto",
         XRP: "Crypto",
@@ -419,14 +445,19 @@ export default function Lab({
           <p>No sourced announcements in the revealed period.</p>
         )}
         {list.reverse().map((e) => {
-          const i = m.dates.findIndex((x) => x >= e.publication_date);
+          const i = publicationSession(m.dates, e);
+          if (i < 0 || i > r.clock) return null;
           return (
             <article key={e.headline}>
               <button onClick={() => select(i)}>
                 {e.publication_date}　{e.headline}
               </button>
               <p>{e.explanation}</p>
-              <small>Session return {pct(all[i]?.returns)}　</small>
+              <small>
+                First eligible close · {dateText(m.dates[i])} · Portfolio{" "}
+                {pct(all[i]?.returns)} · {m.symbols[0]}{" "}
+                {i > 0 ? pct(m.prices[i][0] / m.prices[i - 1][0] - 1) : "—"}　
+              </small>
               <a href={e.source_url} target="_blank" rel="noreferrer">
                 Source ↗
               </a>
@@ -462,7 +493,26 @@ export default function Lab({
           </button>
         ))}
       </div>
-      <div ref={ref} className="ec" />
+      <div
+        ref={ref}
+        className="ec"
+        role="img"
+        aria-label={
+          choice +
+          " through " +
+          m.dates[hi] +
+          ". Selected close " +
+          m.dates[at] +
+          ", " +
+          sym +
+          " " +
+          money(m.prices[at][j], 2) +
+          ", portfolio " +
+          money(current.value, 2) +
+          ", drawdown " +
+          pct(current.draw)
+        }
+      />
       <small>
         {status}{" "}
         {mode === 2

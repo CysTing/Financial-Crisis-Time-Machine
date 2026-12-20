@@ -28,11 +28,26 @@ export function Brand({ onClick }: { onClick: () => void }) {
 export function Audio() {
   const [on, enable] = useState(false),
     [open, show] = useState(false);
-  const [vol, V] = useState<[number, number]>(() =>
-    JSON.parse(localStorage.getItem("ftm-vol") || "[0.48,0.5]"),
-  );
+  const [vol, V] = useState<[number, number]>(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem("ftm-vol") || "null");
+      if (
+        Array.isArray(v) &&
+        v.length === 2 &&
+        v.every((n) => Number.isFinite(n) && n >= 0 && n <= 1)
+      )
+        return [v[0], v[1]];
+    } catch {
+      /* Storage can be disabled. */
+    }
+    return [0.48, 0.5];
+  });
   useEffect(() => {
-    localStorage.setItem("ftm-vol", JSON.stringify(vol));
+    try {
+      localStorage.setItem("ftm-vol", JSON.stringify(vol));
+    } catch {
+      /* Keep in memory. */
+    }
     levels(...vol);
   }, [vol]);
   return (
@@ -326,6 +341,7 @@ export function Dial({
   start: (r: Run, m: Market) => void;
 }) {
   const [scenario, S] = useState(0),
+    [historical, setHistorical] = useState(true),
     [m, M] = useState<Market>(),
     [index, I] = useState(0),
     [mode, P] = useState<"Hardcore" | "Sandbox">("Hardcore"),
@@ -335,12 +351,21 @@ export function Dial({
     [err, fail] = useState("");
   const c = crises[scenario],
     date = m?.dates[index] || c.date;
-  const [cold, show] = useState(
-    !sessionStorage.getItem("ftm-opened") &&
-      !matchMedia("(prefers-reduced-motion: reduce)").matches,
-  );
+  const [cold, show] = useState(() => {
+    try {
+      if (sessionStorage.getItem("ftm-opened")) return false;
+    } catch {
+      /* Storage can be disabled. */
+    }
+    return;
+    !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  });
   useEffect(() => {
-    sessionStorage.setItem("ftm-opened", "1");
+    try {
+      sessionStorage.setItem("ftm-opened", "1");
+    } catch {
+      /* No session storage. */
+    }
     const t = setTimeout(() => show(false), 2300);
     return () => clearTimeout(t);
   }, []);
@@ -348,18 +373,20 @@ export function Dial({
     let ok = true;
     M(undefined);
     fail("");
-    demo(c.key)
+    demo(c.key, historical)
       .then((d) => {
         if (ok) {
           M(d);
           I(d.dates.indexOf(c.date));
         }
       })
-      .catch((e) => fail(String(e)));
+      .catch((e) => {
+        if (ok) fail(String(e));
+      });
     return () => {
       ok = false;
     };
-  }, [scenario]);
+  }, [scenario, historical]);
   useEffect(() => {
     blend(0.72, scenario === 0 ? 0.19 : 0.05, 0.08);
   }, [scenario]);
@@ -391,9 +418,19 @@ export function Dial({
         <DateFace day={date} click={() => D(!picker)} />
       </div>
       {m && <Orb m={m} index={index} select={I} />}
-      {err && <p className="error">{err}</p>}
+      {err && (
+        <button className="alert" onClick={() => D(true)}>
+          {err} · Choose source
+        </button>
+      )}
       <div className="edge">
-        <span>SPY &nbsp; / &nbsp; Synthetic demo</span>
+        <button
+          className="sourceSwitch"
+          aria-label="Campaign data"
+          onClick={() => D(true)}
+        >
+          {historical ? "VTSMX　/　Historical" : "SPY　/　Synthetic demo"} ▾
+        </button>
         <span>
           Severity &nbsp; / &nbsp; {c.level} <i>{"▰".repeat(4 - scenario)}</i>
         </span>
@@ -479,6 +516,38 @@ export function Dial({
               <h2>Select a moment</h2>
               <button onClick={() => D(false)}>Close</button>
             </div>
+            <div className="row">
+              {["Historical", "Synthetic demo"].map((name, i) => (
+                <button
+                  key={name}
+                  className="action"
+                  aria-pressed={historical === (i === 0)}
+                  onClick={() => setHistorical(i === 0)}
+                >
+                  {name}
+                </button>
+              ))}
+            </div>
+            {historical ? (
+              <small>
+                Actual US closes · VTSMX stocks and VBTLX bonds, plus MSFT, JPM,
+                JNJ and KO. Reported distributions credit cash on their recorded
+                dates. Simulated trades and fees. Data via{" "}
+                <a
+                  href="https://github.com/securities-js/market-data"
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  securities-js (CC BY 4.0)
+                </a>
+                .
+              </small>
+            ) : (
+              <small>
+                Generated prices for seven ETFs. The 60/40 portfolio holds SPY
+                and AGG. This is a practice scenario.
+              </small>
+            )}
             {crises.map((k, i) => (
               <button
                 key={i}
@@ -508,7 +577,7 @@ export function Dial({
             )}
             <p>
               Drag the ring to change the day. Earlier sessions use a monthly
-              60/40 portfolio. All three campaigns use synthetic prices.
+              60/40 portfolio. Changing the data resets the starting date.
             </p>
             <button className="primary" onClick={() => D(false)}>
               Set date

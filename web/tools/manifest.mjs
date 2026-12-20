@@ -3,9 +3,21 @@ import { createHash } from "node:crypto";
 const files = {};
 for (const key of [
   "calendar",
+  "history-gfc",
+  "history-covid",
+  "history-inflation",
   "gfc",
   "covid",
   "inflation",
+  "SILVER",
+  "SOL",
+  "AVAX",
+  "XLM",
+  "XMR",
+  "LINK",
+  "BCH",
+  "DOT",
+  "BNB",
   "GOLD",
   "WTI",
   "BTC",
@@ -27,7 +39,7 @@ for (const key of [
   if (key === "us") {
     files[key] = {
       ...common,
-      kind: "on-demand US catalogue, last recorded date per symbol",
+      kind: "Frozen US archive through 2025, last available date per symbol",
       lastDates: data,
     };
     continue;
@@ -42,20 +54,27 @@ for (const key of [
       data.label ??
       (key === "calendar"
         ? "US sessions"
-        : ["GOLD", "WTI"].includes(key)
+        : ["GOLD", "WTI", "SILVER"].includes(key)
           ? "monthly average USD"
-          : "daily PriceUSD"),
+          : ["SOL", "AVAX"].includes(key)
+            ? "daily ReferenceRateUSD"
+            : "daily PriceUSD"),
     from: dates[0],
     through: dates.at(-1),
     rows: dates.length,
+    version: data.version,
+    symbols: data.symbols,
   };
 }
 await writeFile(
-  "dist/coverage.json",
+  process.argv.includes("--dev")
+    ? "public/coverage.json"
+    : "dist/coverage.json",
   JSON.stringify(
     {
       format: 2,
       demo: "demo-1",
+      audit: JSON.parse(await readFile("public/audit.json", "utf8")),
       commit: process.env.GITHUB_SHA ?? "local",
       files,
     },

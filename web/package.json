@@ -4,7 +4,7 @@
   "type": "module",
   "version": "2.0.0",
   "scripts": {
-    "dev": "vite",
+    "dev": "node tools/manifest.mjs --dev && vite",
     "build": "tsc --noEmit && vite build --base=./ && node tools/manifest.mjs",
     "test": "node --experimental-strip-types --test tests/*.test.ts",
     "preview": "vite preview",

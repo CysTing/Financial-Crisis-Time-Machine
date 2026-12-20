@@ -32,6 +32,16 @@ const create = async (width, height) => {
 };
 try {
   const { page, click } = await create(1440, 900);
+  assert.match(await page.locator(".sourceSwitch").innerText(), /historical/i);
+  await click("Campaign data");
+  await click("Synthetic demo");
+  await click("Set date");
+  await page.waitForSelector(".orb");
+  assert.match(await page.locator(".sourceSwitch").innerText(), /synthetic/i);
+  await click("Campaign data");
+  await click("Historical");
+  await click("Set date");
+  await page.waitForSelector(".orb");
   await click("Sandbox");
   await click(/enter 2008/i);
   await click(/fork here/i);
@@ -43,6 +53,7 @@ try {
   await click(/download save/i);
   const data = await fs.readFile(await (await save).path());
   assert.equal(JSON.parse(data).branches.length, 2);
+  assert.match(JSON.parse(data).version, /^history-gfc-/);
   await click("Close");
   const advance = async (p, tap) => {
     await tap(/next day/i);
@@ -141,7 +152,60 @@ try {
   );
   await mobile.click("Time machine home");
   await mobile.click(/personal simulator/i);
+  await mobile.click("S&P 500");
+  await mobile.page.getByLabel("Search tickers").fill("MSFT");
+  await mobile.page.locator(".symbols").getByText("MSFT").first().waitFor();
+  await mobile.page.getByText(/Time dial ·/i).click();
+  await mobile.page.locator(".years svg").press("ArrowLeft");
+  assert.equal(
+    await mobile.page.locator(".years svg").getAttribute("aria-valuenow"),
+    "2023",
+  );
+  await mobile.click("MSFT + IBM");
+  assert.equal(
+    await mobile.page.locator("input[type=date]").last().getAttribute("max"),
+    "2025-12-31",
+  );
+  await mobile.click("Verify selected dates");
+  await mobile.page
+    .getByText(/2 assets · 250 closes · 2025-01-02 – 2025-12-31/)
+    .waitFor();
+  await mobile.click(/Use verified overlap/);
+  await mobile.click("Verify selected dates");
+  await mobile.page
+    .getByText(/2 assets .*1986-03-13 – 2025-12-31.*Split adjustments applied/)
+    .waitFor();
+  if (process.env.ARCHIVE_CHECK) {
+    await mobile.click("AAPL + MSFT");
+    await mobile.click("Verify selected dates");
+    await mobile.page
+      .getByText(/2 assets · 250 closes · 2025-01-02 – 2025-12-31/)
+      .waitFor();
+    await mobile.click("Nasdaq");
+    await mobile.page.getByLabel("Search tickers").fill("NVDA");
+    await mobile.page.locator(".symbols").getByText("NVDA").first().waitFor();
+  }
   await mobile.click("Private CSV");
+  await mobile.page.locator("input[type=file]").setInputFiles({
+    name: "mixed.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(
+      [
+        "Date,Symbol,Close",
+        "2025-01-03,STOCK,100",
+        "2025-01-06,STOCK,102",
+        ...[3, 4, 5, 6].map((n) => "2025-01-0" + n + ",COIN,25"),
+      ].join("\n"),
+    ),
+  });
+  await mobile.page
+    .getByRole("combobox", { name: "Calendar", exact: true })
+    .selectOption("Mixed");
+  await mobile.page.getByLabel("Daily · COIN").check();
+  await mobile.click("Use shared history");
+  await mobile.click("Verify selected dates");
+  await mobile.page.getByText(/2 assets · 4 closes .*Calendar days/).waitFor();
+  await mobile.page.getByRole("combobox", { name: "Calendar", exact: true }).selectOption("US");
   await mobile.page.locator("input[type=file]").setInputFiles({
     name: "prices.csv",
     mimeType: "text/csv",
@@ -154,9 +218,11 @@ try {
       ].join("\n"),
     ),
   });
-  await mobile.page.locator("summary").click();
+  await mobile.page.getByText(/Map CSV columns/).click();
   await mobile.page.locator("details select").nth(2).selectOption("Close");
   await mobile.click("Use shared history");
+  await mobile.click("Verify selected dates");
+  await mobile.page.getByText(/3 assets · 4 closes/).waitFor();
   await mobile.click(/start personal replay/i);
   await mobile.page
     .locator(".plots svg")

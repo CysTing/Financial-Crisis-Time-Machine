@@ -101,9 +101,21 @@ function App() {
         <Personal start={start} close={() => M("")} />
       )}
       {error && (
-        <button className="alert" onClick={() => E("")}>
-          {error}　×
-        </button>
+        <div className="alert" role="alert">
+          <span>{error}</span>
+          {current && error.startsWith("Autosave") && (
+            <button
+              onClick={() =>
+                saveAs("time-machine.json", JSON.stringify(current.r))
+              }
+            >
+              Download save
+            </button>
+          )}
+          <button aria-label="Dismiss" onClick={() => E("")}>
+            ×
+          </button>
+        </div>
       )}
     </>
   );
@@ -818,6 +830,23 @@ function Terminal({
                     35% preservation · 35% drawdown · 15% Sharpe · 15% relative
                     performance. Personal simulation score only.
                   </p>
+                  <div className="scoreDetails">
+                    {[
+                      "Preservation",
+                      "Drawdown",
+                      "Sharpe",
+                      "Relative return",
+                    ].map((s, i) => (
+                      <div key={s}>
+                        <span>{s}</span>
+                        <meter min={0} max={1} value={summary.factors[i]} />
+                        <b>
+                          {(summary.factors[i] * (i < 2 ? 35 : 15)).toFixed(1)}{" "}
+                          / {i < 2 ? 35 : 15}
+                        </b>
+                      </div>
+                    ))}
+                  </div>
                   {locked ? (
                     <button
                       className="primary"
@@ -873,6 +902,37 @@ function Terminal({
                 >
                   Trade CSV
                 </button>
+                <button
+                  className="action"
+                  onClick={() =>
+                    saveAs(
+                      "performance-" + m.dates[clock] + ".csv",
+                      [
+                        "Date,Value,Cash,NetDeposits,Profit,Realized,Open,Fees,Interest,Distributions,PerformanceReturn,Drawdown,Flow,Unpaid",
+                        ...path.points.map((v, i) =>
+                          [
+                            m.dates[i],
+                            v.value,
+                            v.cash,
+                            v.net,
+                            v.profit,
+                            v.realized,
+                            v.open,
+                            v.fees,
+                            v.interest,
+                            v.distributions,
+                            v.performance - 1,
+                            v.draw,
+                            v.flow,
+                            v.owed,
+                          ].join(","),
+                        ),
+                      ].join("\n"),
+                    )
+                  }
+                >
+                  Performance CSV
+                </button>
                 <button className="action" onClick={home}>
                   Return to dial
                 </button>
@@ -880,11 +940,67 @@ function Terminal({
               <small>
                 Local autosave · Imports require the original CSV on another
                 device. Educational simulation.{" "}
+                {m.income && (
+                  <>
+                    Cash distributions {money(last.distributions, 2)} · VTSMX
+                    total US stocks / VBTLX total US bonds. Reported
+                    distributions credited as cash on the archive date to
+                    pre-close holders. Trades are simulated.{" "}
+                    <a
+                      href="https://github.com/securities-js/market-data"
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      securities-js
+                    </a>{" "}
+                    ·{" "}
+                    <a href="https://creativecommons.org/licenses/by/4.0/">
+                      CC BY 4.0
+                    </a>{" "}
+                    · {m.version}
+                  </>
+                )}
+                {!!m.normalized?.length && (
+                  <>
+                    Split-normalized to starting units ·{" "}
+                    {m.normalized.join(", ")}.{" "}
+                  </>
+                )}
+                {r.source?.currency && r.source.currency !== "USD" && (
+                  <>
+                    Fixed FX · 1 {r.source.currency} = {r.source.usdPerUnit}{" "}
+                    USD.{" "}
+                  </>
+                )}
                 {m.monthly &&
                   "Monthly averages from DataHub / World Bank / US EIA. Hypothetical benchmark units."}{" "}
                 {m.label.includes("Archive") &&
                   "USD price history via securities-js (CC BY 4.0) and Coin Metrics (CC BY-NC 4.0). No dividends added."}
               </small>
+              <h3>Decisions · {b.changes.length}</h3>
+              {[...b.changes]
+                .reverse()
+                .slice(0, 100)
+                .map((a, i) => (
+                  <div key={i}>
+                    <b>{dateText(m.dates[a.at])}</b>　
+                    {a.plan?.strategy ||
+                      (a.trade
+                        ? (a.trade.amount > 0 ? "Buy " : "Sell ") +
+                          m.symbols[a.trade.asset] +
+                          " " +
+                          money(Math.abs(a.trade.amount))
+                        : a.flows
+                          ? "Cash flow schedule"
+                          : a.cover
+                            ? "Fund withdrawal"
+                            : a.cancel
+                              ? "Cancellation"
+                              : "Target allocation")}{" "}
+                    {a.note && <small>{a.note}</small>}
+                    {a.plan?.rule && <p>{a.plan.rule}</p>}
+                  </div>
+                ))}
               <h3>Journal / {path.fills.length} fills</h3>
               {[...path.fills]
                 .reverse()

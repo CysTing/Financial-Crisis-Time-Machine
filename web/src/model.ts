@@ -1,4 +1,9 @@
-export type Bar = { open: number; high: number; low: number; volume?: number };
+export type Bar = {
+  open?: number;
+  high?: number;
+  low?: number;
+  volume?: number;
+};
 export type Market = {
   label: string;
   symbols: string[];
@@ -7,6 +12,9 @@ export type Market = {
   bars?: Record<string, (Bar | null)[]>;
   closed?: boolean[][];
   monthly?: boolean;
+  normalized?: string[];
+  balancedPair?: [string, string];
+  income?: Record<string, number[]>;
   daily?: boolean;
   exits?: ({ date: string; amount: number } | null)[];
   sectors?: string[];
@@ -80,7 +88,11 @@ export type Source = {
   from: string;
   to: string;
   calendar?: string;
+  dailySymbols?: string[];
   adjusted?: boolean;
+  splitAware?: boolean;
+  currency?: string;
+  usdPerUnit?: number;
   columns?: string[];
   scenario?: string;
 };
@@ -99,6 +111,7 @@ export type Point = {
   fees: number;
   net: number;
   interest: number;
+  distributions: number;
   performance: number;
   draw: number;
   profit: number;
@@ -145,11 +158,12 @@ export function weights(m: Market, i = 0) {
   return m.symbols.map((_, j) => +(i === j));
 }
 export function basePlan(m: Market): Plan {
-  const balanced = m.symbols.includes("SPY") && m.symbols.includes("AGG");
+  const [stock, bond] = m.balancedPair ?? ["SPY", "AGG"];
+  const balanced = m.symbols.includes(stock) && m.symbols.includes(bond);
   return {
     strategy: balanced ? "Traditional 60/40" : "Buy and Hold",
     weights: balanced
-      ? m.symbols.map((s) => (s === "SPY" ? 0.6 : s === "AGG" ? 0.4 : 0))
+      ? m.symbols.map((s) => (s === stock ? 0.6 : s === bond ? 0.4 : 0))
       : weights(m),
     lookback: 50,
     frequency: balanced ? "Monthly" : "None",

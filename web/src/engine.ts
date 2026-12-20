@@ -91,6 +91,7 @@ export function replay(m: Market, r: Run, b: Branch): Result {
     realized = 0,
     performance = 1,
     peak = 1,
+    distributions = 0,
     interest = 0;
   let plan = basePlan(m),
     pending: Pending | undefined,
@@ -124,7 +125,14 @@ export function replay(m: Market, r: Run, b: Branch): Result {
           1);
       cash += earned;
       interest += earned;
-      units.forEach((u, j) => (pnl[j] += u * (px[j] - m.prices[i - 1][j])));
+      // Only units held before this close earn the day's published distribution.
+      units.forEach((u, j) => {
+        const income = u * (m.income?.[date]?.[j] ?? 0);
+        cash += income;
+        distributions += income;
+        realized += income;
+        pnl[j] += u * (px[j] - m.prices[i - 1][j]) + income;
+      });
     }
     const fill = (j: number, amount: number, at: number, reason: string) => {
       if (Math.abs(amount) < 1e-9) return;
@@ -290,26 +298,27 @@ export function replay(m: Market, r: Run, b: Branch): Result {
     cash = Math.max(0, cash);
     const next = m.dates[i + 1],
       freq = plan.frequency;
-    const period =
+    const dueAtClose = (freq: string) =>
       freq === "Daily" ||
       (freq === "Monthly" && date.slice(0, 7) !== next?.slice(0, 7)) ||
       (freq === "Yearly" && date.slice(0, 4) !== next?.slice(0, 4)) ||
       (freq === "Quarterly" &&
         new Date(date).getUTCMonth() % 3 === 2 &&
         date.slice(0, 7) !== next?.slice(0, 7));
+    const period = dueAtClose(freq);
     function queue(p: Plan, reason: string) {
       pending = { at: i, reason, target: signal(p, m, i) };
     }
     if (!pending && !owed && (i === 0 || contributed || period) && !plan.rule)
       queue(plan, plan.strategy);
-    if (rule.length && !pending && !owed && allOpen) {
+    if (rule.length && period && !pending && !owed && allOpen) {
       const result = testRule(rule, m, i);
       if (result.hit)
         pending = { at: i, reason: result.detail, target: plan.weights };
       else if (otherwise.length && testRule(otherwise, m, i).hit)
         pending = {
           at: i,
-          reason: "Reverse signal",
+          reason: "Return · " + testRule(otherwise, m, i).detail,
           target: basePlan(m).weights,
         };
       else if (result.detail.startsWith("Waiting")) notice = result.detail;
@@ -335,12 +344,22 @@ export function replay(m: Market, r: Run, b: Branch): Result {
         if (rule.length) {
           const test = testRule(rule, m, i);
           notice = test.detail;
-          pending = test.hit
-            ? { at: i, target: plan.weights, reason: test.detail }
-            : undefined;
+          const back = otherwise.length ? testRule(otherwise, m, i) : undefined;
+          pending =
+            !owed && allOpen && dueAtClose(plan.frequency)
+              ? test.hit
+                ? { at: i, target: plan.weights, reason: test.detail }
+                : back?.hit
+                  ? {
+                      at: i,
+                      target: basePlan(m).weights,
+                      reason: "Return · " + back.detail,
+                    }
+                  : undefined
+              : undefined;
         } else queue(plan, plan.strategy);
       }
-      if (a.note) notice = a.note;
+      if (a.note && !notice) notice = a.note;
     }
     if (request?.policy === "Manual" && !cover) manual = true;
     if (!next && pending) {
@@ -361,6 +380,7 @@ export function replay(m: Market, r: Run, b: Branch): Result {
       net,
       fees,
       interest,
+      distributions,
       realized,
       profit: value - net,
       open: total(held) - total(basis),

@@ -1,80 +1,169 @@
-import { avg, sd, type Market, type Plan, total } from "./model.ts";
+import { basePlan, avg, sd, type Market, type Plan, total } from "./model.ts";
 // The grammar is deliberately finite. No dynamic JS, arbitrary property access or future offsets.
-export type Condition = { symbol: string; op: string; n: number; join: string };
+export type Condition = {
+  symbol: string;
+  op: string;
+  n: number;
+  join: string;
+  kind?: string;
+  level?: number;
+  open?: number;
+  close?: number;
+};
 export const ops = ["crossesBelow", "crossesAbove", "below", "above"];
 export function formula(cs: Condition[]) {
   return cs
-    .map(
-      (c, i) =>
+    .map((c, i) => {
+      const v = "close(" + c.symbol + ")";
+      const body =
+        c.kind === "price"
+          ? v + ", " + c.level
+          : c.kind === "rsi"
+            ? "rsi(" + v + ", " + c.n + "), " + c.level
+            : v + ", sma(" + v + ", " + c.n + ")";
+      return (
         (i ? " " + c.join + " " : "") +
+        "(".repeat(c.open || 0) +
         c.op +
-        "(close(" +
-        c.symbol +
-        "), sma(close(" +
-        c.symbol +
-        "), " +
-        c.n +
-        "))",
-    )
+        "(" +
+        body +
+        ")" +
+        ")".repeat(c.close || 0)
+      );
+    })
     .join("");
 }
-export function parseRule(text: string, symbols: string[]): Condition[] {
-  if (!text || text.length > 1600) throw Error("Enter a condition.");
+export function parseRule(text: string, symbols: string[]) {
+  if (!text || text.length > 1600)
+    throw Error("Enter a condition (up to 1,600 characters).");
   const tokens = text.replace(/\s+/g, "").split(/(&&|\|\|)/);
   if (tokens.length > 15) throw Error("Use at most eight conditions.");
-  return tokens
+  let depth = 0;
+  const result = tokens
     .filter((_, i) => i % 2 === 0)
-    .map((t, i) => {
-      const result =
-        /^(crossesBelow|crossesAbove|below|above)\(close\(([A-Z0-9.^_/-]+)\),sma\(close\(\2\),(\d{1,3})\)\)$/.exec(
-          t,
+    .map((s, i): Condition => {
+      const start = s.match(/^\(*/)?.[0].length ?? 0;
+      const v = s.slice(start);
+      const avgMatch =
+        /^(crossesBelow|crossesAbove|below|above)\(close\(([A-Z0-9.^_/-]+)\),sma\(close\(\2\),(\d{1,3})\)\)(\)*)$/.exec(
+          v,
         );
-      if (!result || !symbols.includes(result[2]) || +result[3] < 2)
+      const rsi =
+        /^(crossesBelow|crossesAbove|below|above)\(rsi\(close\(([A-Z0-9.^_/-]+)\),(\d{1,3})\),(\d+(?:\.\d+)?)\)(\)*)$/.exec(
+          v,
+        );
+      const price =
+        /^(crossesBelow|crossesAbove|below|above)\(close\(([A-Z0-9.^_/-]+)\),(\d+(?:\.\d+)?)\)(\)*)$/.exec(
+          v,
+        );
+      const m = avgMatch || rsi || price;
+      if (!m || !symbols.includes(m[2]))
         throw Error(
-          "Use a listed symbol and a 2–999 session average. Combine conditions with && or ||.",
+          "Condition " +
+            (i + 1) +
+            " needs a listed asset and a valid SMA, RSI or price comparison.",
         );
+      const n = price ? 14 : +m[3],
+        level = rsi ? +rsi[4] : price ? +price[3] : undefined;
+      if (
+        n < 2 ||
+        n > 999 ||
+        (level != null &&
+          (!Number.isFinite(level) || level > (rsi ? 100 : 1e12)))
+      )
+        throw Error("Use 2–999 closes, RSI 0–100 or a finite price.");
+      const end = m.at(-1)!.length;
+      depth += start;
+      if (depth > 8 || end > depth)
+        throw Error("Check the parentheses in condition " + (i + 1));
+      depth -= end;
       return {
-        symbol: result[2],
-        op: result[1],
-        n: +result[3],
+        symbol: m[2],
+        op: m[1],
+        n,
+        level,
+        kind: rsi ? "rsi" : price ? "price" : "sma",
+        open: start,
+        close: end,
         join: tokens[2 * i - 1] || "&&",
       };
     });
+  if (depth) throw Error("Close each group with a right parenthesis.");
+  return result;
 }
 export function testRule(cs: Condition[], m: Market, t: number) {
-  const details: string[] = [];
-  let missing = 0,
-    group = true,
-    matched = false;
-  for (const c of cs) {
+  const details: string[] = [],
+    values: boolean[] = [],
+    operators: string[] = [];
+  let missing = 0;
+  function reduce() {
+    const op = operators.pop(),
+      right = values.pop()!,
+      left = values.pop()!;
+    values.push(op === "&&" ? left && right : left || right);
+  }
+  for (const [i, c] of cs.entries()) {
+    if (i) {
+      while (
+        operators.length &&
+        operators.at(-1) !== "(" &&
+        (c.join === "||" || operators.at(-1) === "&&")
+      )
+        reduce();
+      operators.push(c.join);
+    }
+    for (let n = 0; n < (c.open || 0); n++) operators.push("(");
     const j = m.symbols.indexOf(c.symbol),
       cross = c.op.startsWith("crosses");
-    const diff = (end: number) =>
-      m.prices[end][j] -
-      avg(m.prices.slice(end - c.n + 1, end + 1).map((row) => row[j]));
-    const short = c.n + Number(cross) - t - 1;
-    if (short > 0) {
-      missing = Math.max(missing, short);
-      continue;
+    const length = c.kind === "price" ? 1 : c.n + Number(c.kind === "rsi");
+    const short = length + Number(cross) - t - 1;
+    let hit = false;
+    if (short > 0) missing = Math.max(missing, short);
+    else {
+      const pair = (end: number) => {
+        const price = m.prices[end][j];
+        if (c.kind === "price") return [price, c.level!];
+        if (c.kind === "rsi") {
+          let moves = 0,
+            up = 0;
+          for (let k = end - c.n + 1; k <= end; k++) {
+            const move = m.prices[k][j] - m.prices[k - 1][j];
+            moves += Math.abs(move);
+            up += Math.max(0, move);
+          }
+          return [moves ? (100 * up) / moves : 50, c.level!];
+        }
+        return [
+          price,
+          avg(m.prices.slice(end - c.n + 1, end + 1).map((row) => row[j])),
+        ];
+      };
+      const dir = c.op.toLowerCase().includes("above") ? 1 : -1;
+      const [a, b] = pair(t);
+      hit = (a - b) * dir > 0;
+      if (hit && cross) {
+        const [old, ref] = pair(t - 1);
+        hit = (old - ref) * dir <= 0;
+      }
+      details.push(
+        c.symbol +
+          (c.kind === "rsi" ? " RSI " + c.n : "") +
+          " " +
+          a.toFixed(2) +
+          " / " +
+          (c.kind === "sma" || !c.kind ? "SMA " + c.n + " " : "") +
+          b.toFixed(2),
+      );
     }
-    const sign = c.op.toLowerCase().includes("above") ? 1 : -1,
-      d = diff(t);
-    const hit = d * sign > 0 && (!cross || diff(t - 1) * sign <= 0);
-    details.push(
-      c.symbol +
-        " " +
-        m.prices[t][j].toFixed(2) +
-        " / SMA " +
-        (m.prices[t][j] - d).toFixed(2),
-    );
-    if (c.join === "||") {
-      matched = matched || group;
-      group = true;
+    values.push(hit);
+    for (let n = 0; n < (c.close || 0); n++) {
+      while (operators.length && operators.at(-1) !== "(") reduce();
+      operators.pop();
     }
-    group = group && hit;
   }
+  while (operators.length) reduce();
   return {
-    hit: !missing && (matched || group),
+    hit: !missing && !!values[0],
     detail: missing
       ? "Waiting for " + missing + " more closes"
       : details.join(" · "),
@@ -84,8 +173,7 @@ export function signal(p: Plan, m: Market, t: number) {
   const symbols = m.symbols,
     n = p.lookback,
     zero = symbols.map(() => 0);
-  if (p.strategy === "Traditional 60/40")
-    return symbols.map((s) => (s === "SPY" ? 0.6 : s === "AGG" ? 0.4 : 0));
+  if (p.strategy === "Traditional 60/40") return basePlan(m).weights;
   if (p.strategy === "Moving Average Trend") {
     const j = Math.max(0, symbols.indexOf("SPY"));
     if (

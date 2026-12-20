@@ -1,12 +1,29 @@
 import Papa from "papaparse";
-import { get, set, del } from "idb-keyval";
+import { chainSplits, type Split } from "./marketMath.ts";
+import { get, setMany, set, del } from "idb-keyval";
 import type { Run, Market, Source, Bar } from "./model.ts";
 import { strategies, total } from "./model.ts";
 import { parseRule } from "./rules.ts";
 import catalog from "./us.json?raw";
 export const archives = JSON.parse(catalog) as Record<string, string>;
-export const commodities = ["GOLD", "WTI"];
-export const cryptoSymbols = ["BTC", "ETH", "XRP", "DOGE", "ADA", "LTC"];
+export const stockCutoff = "2025-12-31";
+export const commodities = ["GOLD", "SILVER", "WTI"];
+export const cryptoSymbols = [
+  "BTC",
+  "ETH",
+  "XRP",
+  "DOGE",
+  "ADA",
+  "LTC",
+  "BNB",
+  "LINK",
+  "DOT",
+  "XLM",
+  "XMR",
+  "BCH",
+  "SOL",
+  "AVAX",
+];
 export const crises = [
   {
     key: "gfc",
@@ -43,7 +60,8 @@ export async function json<T>(url: string): Promise<T> {
     );
   return r.json();
 }
-export const demo = (key: string) => json<Market>(key + ".json");
+export const demo = (key: string, history = false) =>
+  json<Market>((history ? "history-" : "") + key + ".json");
 type RecordRow = {
   date: string;
   price: number;
@@ -107,7 +125,6 @@ export function parseCsv(
     if (
       !/^[A-Z0-9.^_/-]{1,25}$/.test(sym) ||
       !iso(date) ||
-      date < "1970-01-01" ||
       !isFinite(price) ||
       price <= 0
     )
@@ -116,6 +133,7 @@ export function parseCsv(
           (adjusted ? "Adj Close" : "Close") +
           ".",
       );
+    if (date < "1970-01-01") continue;
     const rows = (out[sym] ??= []);
     if (rows.length && rows.at(-1)!.date >= date)
       throw bad("Dates must be unique and increasing for " + sym);
@@ -146,7 +164,9 @@ export function parseCsv(
     rows.push(record);
   }
   if (!Object.keys(out).length || Object.keys(out).length > 30)
-    throw Error("Use 1–30 symbols per file.");
+    throw Error(
+      "Use 1–30 symbols per file with observations from 1970 or later.",
+    );
   return out;
 }
 export async function fingerprint(value: unknown) {
@@ -180,10 +200,50 @@ export async function loadMarket(s: Source, input?: Series): Promise<Market> {
     throw Error(
       "Monthly benchmarks require a separate run from daily securities.",
     );
-  const calendar = new Set(await json<string[]>("calendar.json"));
-  const data: Series = input || Object.create(null);
+  if (
+    s.kind === "archive" &&
+    !monthly &&
+    symbols.some((k) => !cryptoSymbols.includes(k)) &&
+    to > stockCutoff
+  )
+    throw Error(
+      "US stock prices end on 31 December 2025. Choose an earlier range or import a private CSV.",
+    );
   const daily = (k: string) =>
-    s.kind === "csv" ? s.calendar === "Daily" : cryptoSymbols.includes(k);
+    s.kind === "csv"
+      ? s.calendar === "Daily" ||
+        (s.calendar === "Mixed" && !!s.dailySymbols?.includes(k))
+      : cryptoSymbols.includes(k);
+  const calendar = new Set(await json<string[]>("calendar.json"));
+  if (!monthly && !symbols.every(daily) && to > [...calendar].at(-1)!)
+    throw Error(
+      "Trading calendar ends " +
+        [...calendar].at(-1) +
+        ". Choose a covered end date.",
+    );
+  const data: Series = Object.assign(Object.create(null), input);
+  const normalized: string[] = [];
+  if (input && s.kind === "csv" && s.currency && s.currency !== "USD") {
+    const fx = s.usdPerUnit;
+    if (!fx || !Number.isFinite(fx) || fx <= 0 || fx > 1e6)
+      throw Error("Provide a positive USD conversion rate.");
+    for (const k of symbols) {
+      if (!input[k]) throw Error("Missing CSV instrument: " + k);
+      data[k] = input[k].map((row) => ({
+        ...row,
+        price: row.price * fx,
+        settlement: row.settlement == null ? undefined : row.settlement * fx,
+        bar: row.bar
+          ? {
+              ...row.bar,
+              open: row.bar.open == null ? undefined : row.bar.open * fx,
+              low: row.bar.low == null ? undefined : row.bar.low * fx,
+              high: row.bar.high == null ? undefined : row.bar.high * fx,
+            }
+          : undefined,
+      }));
+    }
+  }
   if (s.kind === "archive") {
     for (const sym of symbols) {
       if (daily(sym) || monthly) {
@@ -194,36 +254,87 @@ export async function loadMarket(s: Source, input?: Series): Promise<Market> {
       }
       if (!Object.hasOwn(archives, sym))
         throw Error(sym + " needs a private CSV.");
-      data[sym] = [];
-      for (let y = +from.slice(0, 4); y <= +to.slice(0, 4); y++) {
-        const file = await json<{
-          prices: {
-            date: string;
-            open: number;
-            hi: number;
-            lo: number;
-            close: number;
-            volume: number;
-          }[];
-        }>(
-          "https://securities-js.github.io/market-data/us/symbol/" +
-            encodeURIComponent(sym) +
-            "/prices/" +
-            y +
-            ".json",
+      const stock = await json<{
+        symbol: string;
+        quotes: [
+          string,
+          number,
+          number | null,
+          number | null,
+          number | null,
+          number | null,
+        ][];
+        remote: number[];
+        splits: Split[];
+      }>("stocks/" + encodeURIComponent(sym) + ".json");
+      if (stock.symbol !== sym)
+        throw Error("Stock archive mismatch for " + sym);
+      const quotes: RecordRow[] = stock.quotes
+        .filter(([date]) => date >= from && date <= to)
+        .map(([date, price, high, low, volume, open]) => ({
+          date,
+          price,
+          bar: {
+            open: open ?? undefined,
+            high: high ?? undefined,
+            low: low ?? undefined,
+            volume: volume ?? undefined,
+          },
+        }));
+      // These files remain at an immutable revision of the source archive.
+      const years = stock.remote.filter(
+        (y) => y >= +from.slice(0, 4) && y <= +to.slice(0, 4),
+      );
+      for (let j = 0; j < years.length; j += 5) {
+        const batch = await Promise.all(
+          years.slice(j, j + 5).map(async (y) => {
+            const file = await json<{
+              symbol: string;
+              prices: {
+                date: string;
+                open: number;
+                hi: number;
+                lo: number;
+                close: number;
+                volume: number;
+              }[];
+            }>(
+              "https://raw.githubusercontent.com/securities-js/market-data/f6a731c6b08b6271fa36874d54fa2898e7b1efca/us/symbol/" +
+                encodeURIComponent(sym) +
+                "/prices/" +
+                y +
+                ".json",
+            ).catch(() => {
+              throw Error(
+                sym +
+                  " · " +
+                  y +
+                  " is unavailable at the fixed archive. Retry or import a private CSV.",
+              );
+            });
+            if (file.symbol !== sym)
+              throw Error("Stock archive mismatch for " + sym);
+            return file.prices
+              .filter((p) => p.date >= from && p.date <= to)
+              .map((p) => ({
+                date: p.date,
+                price: p.close,
+                bar: { open: p.open, high: p.hi, low: p.lo, volume: p.volume },
+              }));
+          }),
         );
-        for (const p of file.prices)
-          data[sym].push({
-            date: p.date,
-            price: p.close,
-            bar: { open: p.open, high: p.hi, low: p.lo, volume: p.volume },
-          });
+        quotes.push(...batch.flat());
       }
+      data[sym] = quotes.sort((a, b) => a.date.localeCompare(b.date));
+      if (s.splitAware && chainSplits(quotes, stock.splits, from, to))
+        normalized.push(sym);
     }
   }
   const lookup = symbols.map((k) => new Map(data[k]?.map((r) => [r.date, r])));
   const exits = symbols.map((k) => {
     const row = data[k]?.at(-1);
+    if (row?.settlement != null && !daily(k) && !calendar.has(row.date))
+      throw Error(k + " settlement needs a US trading session.");
     return row?.settlement != null
       ? { date: row.date, amount: row.settlement }
       : null;
@@ -277,6 +388,7 @@ export async function loadMarket(s: Source, input?: Series): Promise<Market> {
     version,
     monthly,
     daily: anyDaily,
+    normalized,
     label: monthly
       ? "Monthly benchmark"
       : s.kind === "csv"
@@ -320,7 +432,8 @@ export function validateRun(r: Run, m: Market) {
     !valid(r.active, r.branches.length) ||
     (r.against != null &&
       (!valid(r.against, r.branches.length) || r.against === r.active)) ||
-    (r.mode === "Hardcore" && r.branches.length !== 1) ||
+    (r.mode === "Hardcore" &&
+      (r.branches.length !== 1 || r.key === "personal")) ||
     !(
       r.capital > 0 &&
       r.capital <= 1e12 &&
@@ -382,17 +495,18 @@ export function validateRun(r: Run, m: Market) {
   }
 }
 export const storeRun = async (r: Run, m: Market) => {
+  const batch: [string, unknown][] = [["run:" + r.id, r]];
   if (r.source?.kind === "csv" && !(await get("csv:" + r.version)))
-    await set("csv:" + r.version, m);
-  await set("run:" + r.id, r);
+    batch.push(["csv:" + r.version, m]);
   const list = (await get<{ id: string; text: string }[]>("runs")) || [];
-  await set(
+  batch.push([
     "runs",
     [
       { id: r.id, text: r.mode + " · " + r.title + " · " + m.dates[r.clock] },
       ...list.filter((x) => x.id !== r.id),
-    ].slice(0, 40),
-  );
+    ],
+  ]);
+  await setMany(batch);
 };
 export const listRuns = () => get<{ id: string; text: string }[]>("runs");
 export const removeRun = async (id: string) => {
@@ -404,7 +518,11 @@ export const removeRun = async (id: string) => {
 };
 export const readRun = (id: string) => get<Run>("run:" + id);
 export async function restore(r: Run, privateFile?: string) {
-  if (r?.v !== 2 || !["gfc", "covid", "inflation", "personal"].includes(r.key))
+  if (
+    typeof r?.version !== "string" ||
+    r?.v !== 2 ||
+    !["gfc", "covid", "inflation", "personal"].includes(r.key)
+  )
     throw Error("Unrecognized save");
   const s = r.source;
   if (
@@ -422,7 +540,8 @@ export async function restore(r: Run, privateFile?: string) {
       : await get("csv:" + r.version);
     if (!m) throw Error("Select the matching private CSV alongside this save.");
   } else if (s?.kind === "archive") m = await loadMarket(s);
-  else if (r.key !== "personal") m = await demo(r.key);
+  else if (r.key !== "personal")
+    m = await demo(r.key, r.version?.startsWith("history-"));
   if (!m) throw Error("Missing market data");
   validateRun(r, m);
   return m;

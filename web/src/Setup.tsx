@@ -1,7 +1,17 @@
 import { useRef, useMemo, useState, useEffect, type ReactNode } from "react";
+import { Universe } from "./Universe.tsx";
+import {
+  type Span,
+  inspectDates,
+  intersect,
+  sharedWindow,
+} from "./marketMath.ts";
+import { YearRing } from "./YearRing.tsx";
 import { X, Trash2 } from "lucide-react";
 import {
   archives,
+  json,
+  stockCutoff,
   commodities,
   cryptoSymbols,
   loadMarket,
@@ -148,19 +158,22 @@ export function Personal({ start, close }: Props) {
     [rate, R] = useState(0),
     [fees, F] = useState(5);
   const [syms, S] = useState(["BTC", "ETH"]),
-    [query, Q] = useState(""),
     [csv, T] = useState(""),
     [columns, mapColumns] = useState<string[]>([]),
     [calendar, K] = useState("US"),
+    [dailySymbols, setDaily] = useState<string[]>([]),
+    [sessions, setSessions] = useState<string[]>([]),
+    [windows, setWindows] = useState<Span[]>([]),
     [adjusted, D] = useState(false),
+    [currency, setCurrency] = useState("USD"),
+    [fx, setFX] = useState(1),
+    [review, setReview] = useState<string>(""),
     [err, E] = useState(""),
     [busy, U] = useState(false),
     [first, W] = useState(0);
-  const choices = [
-    ...cryptoSymbols,
-    ...commodities,
-    ...Object.keys(archives),
-  ].filter((s) => s.includes(query.trim().toUpperCase()));
+  const frozen = !privateData && syms.some((k) => Object.hasOwn(archives, k));
+  const limit = frozen ? stockCutoff : new Date().toISOString().slice(0, 10);
+  const [csvTarget, target] = useState("");
   const headers = useMemo(() => csvHeaders(csv), [csv]);
   const { rows, issue } = useMemo(() => {
     if (!privateData || !csv) return {};
@@ -170,8 +183,44 @@ export function Personal({ start, close }: Props) {
       return { issue: String(e) };
     }
   }, [csv, privateData, adjusted, columns]);
+  useEffect(() => {
+    if (privateData && !sessions.length)
+      json<string[]>("calendar.json")
+        .then(setSessions)
+        .catch(() => E("Session calendar unavailable. Retry when connected."));
+  }, [privateData, sessions]);
+  const checks = useMemo(
+    () =>
+      Object.entries(rows || {}).map(([name, prices]) =>
+        inspectDates(
+          prices,
+          calendar === "Daily" ||
+            (calendar === "Mixed" && dailySymbols.includes(name)),
+          sessions,
+        ),
+      ),
+    [rows, sessions, dailySymbols, calendar],
+  );
+  const ranges = checks.map((c) => c.spans);
+  const [sharedFrom, sharedTo] = sharedWindow(ranges);
   const names = privateData ? Object.keys(rows || {}) : syms;
-  async function launch() {
+  useEffect(() => {
+    setReview("");
+    E("");
+  }, [
+    privateData,
+    from,
+    to,
+    csv,
+    columns,
+    adjusted,
+    currency,
+    fx,
+    syms,
+    dailySymbols,
+    calendar,
+  ]);
+  async function launch(preview = false) {
     U(true);
     E("");
     try {
@@ -181,10 +230,33 @@ export function Personal({ start, close }: Props) {
         from,
         to,
         calendar,
+        dailySymbols:
+          privateData && calendar === "Mixed" ? dailySymbols : undefined,
         adjusted,
+        splitAware: !privateData,
+        currency: privateData ? currency : "USD",
+        usdPerUnit: privateData && currency !== "USD" ? fx : 1,
         columns: privateData ? columns : undefined,
       };
       const m = await loadMarket(source, rows);
+      if (preview) {
+        setReview(
+          m.symbols.length +
+            " assets · " +
+            m.dates.length.toLocaleString() +
+            " closes · " +
+            m.dates[0] +
+            " – " +
+            m.dates.at(-1) +
+            (m.normalized?.length
+              ? " · Split adjustments applied to " + m.normalized.join(", ")
+              : "") +
+            (m.daily
+              ? " · Calendar days. US holdings remain at their last close on closed dates."
+              : ""),
+        );
+        return;
+      }
       const r = makeRun(
         m,
         "Personal",
@@ -225,6 +297,7 @@ export function Personal({ start, close }: Props) {
             aria-pressed={privateData === !!i}
             onClick={() => {
               P(!!i);
+              target("");
               W(0);
               E("");
             }}
@@ -235,15 +308,22 @@ export function Personal({ start, close }: Props) {
       </div>
       {privateData ? (
         <>
+          {csvTarget && (
+            <p>
+              {csvTarget} needs a private price history for these dates. Select
+              the matching USD file or download a template.
+            </p>
+          )}
           <div className="row">
             <label>
-              USD price history
+              Price history
               <input
                 type="file"
                 accept=".csv"
                 onChange={async (e) => {
                   const f = e.target.files?.[0];
                   if (f) {
+                    setDaily([]);
                     mapColumns([]);
                     W(0);
                     T(await f.text());
@@ -254,8 +334,11 @@ export function Personal({ start, close }: Props) {
             <button
               onClick={() =>
                 saveAs(
-                  "example.csv",
-                  "Date,Symbol,Open,High,Low,Close,Volume\n2024-01-02,TEST,10,11,9,10,100\n2024-01-03,TEST,10,12,9,11,110\n2024-01-04,TEST,11,12,10,11,140",
+                  (csvTarget || "example") + ".csv",
+                  "Date,Symbol,Open,High,Low,Close,Volume\n2024-01-02,TEST,10,11,9,10,100\n2024-01-03,TEST,10,12,9,11,110\n2024-01-04,TEST,11,12,10,11,140".replaceAll(
+                    "TEST",
+                    csvTarget || "TEST",
+                  ),
                 )
               }
             >
@@ -268,8 +351,50 @@ export function Personal({ start, close }: Props) {
               <select value={calendar} onChange={(e) => K(e.target.value)}>
                 <option value="US">US sessions</option>
                 <option value="Daily">Daily · crypto</option>
+                <option value="Mixed">By symbol</option>
               </select>
             </label>
+            <label>
+              Currency
+              <select
+                value={currency}
+                onChange={(e) => {
+                  setCurrency(e.target.value);
+                  setFX(e.target.value === "USD" ? 1 : 0);
+                }}
+              >
+                {[
+                  "USD",
+                  "HKD",
+                  "EUR",
+                  "GBP",
+                  "JPY",
+                  "CAD",
+                  "AUD",
+                  "CNY",
+                  "SGD",
+                  "CHF",
+                ].map((v) => (
+                  <option key={v}>{v}</option>
+                ))}
+              </select>
+            </label>
+            {currency !== "USD" && (
+              <label>
+                USD per {currency} · constant conversion
+                <input
+                  type="number"
+                  min="0"
+                  step="any"
+                  value={fx || ""}
+                  onChange={(e) => setFX(+e.target.value)}
+                />
+                <small>
+                  One fixed rate for the whole replay. For varying exchange
+                  rates, convert each observation to USD before import.
+                </small>
+              </label>
+            )}
             <label>
               Price field
               <select value={+adjusted} onChange={(e) => D(!!+e.target.value)}>
@@ -282,7 +407,8 @@ export function Personal({ start, close }: Props) {
             Use Date, Symbol and Close or Adj Close. Optional Open, High, Low
             and Volume with Close. A final Settlement value specifies a
             confirmed cash payout per unit at delisting. Include each trading
-            session. Private files stay on this device.
+            session. Data before 1970 is excluded. Private files stay on this
+            device.
           </small>
           {csv && (
             <details>
@@ -312,29 +438,58 @@ export function Personal({ start, close }: Props) {
           )}
           {rows && (
             <div className="stack">
-              {Object.entries(rows).map(([n, a]) => (
+              {calendar === "Mixed" && (
+                <small>
+                  Select daily assets. Others follow US trading sessions.
+                </small>
+              )}
+              {Object.entries(rows).map(([n, a], i) => (
                 <small key={n}>
+                  {calendar === "Mixed" && (
+                    <label>
+                      <input
+                        type="checkbox"
+                        aria-label={"Daily · " + n}
+                        checked={dailySymbols.includes(n)}
+                        onChange={(e) =>
+                          setDaily(
+                            e.target.checked
+                              ? [...dailySymbols, n]
+                              : dailySymbols.filter((x) => x !== n),
+                          )
+                        }
+                      />
+                      Daily
+                    </label>
+                  )}
                   {n} · {a.length} prices · {a[0].date} – {a.at(-1)!.date}
+                  {checks[i].gaps.length > 0 && (
+                    <span className="error">
+                      {" "}
+                      · {checks[i].gaps.length} missing · first{" "}
+                      {checks[i].gaps[0]}
+                    </span>
+                  )}
                 </small>
               ))}
               <button
                 className="action"
+                disabled={!sharedFrom}
                 onClick={() => {
-                  A(
-                    Object.values(rows!)
-                      .map((a) => a[0].date)
-                      .sort()
-                      .at(-1)!,
-                  );
-                  B(
-                    Object.values(rows!)
-                      .map((a) => a.at(-1)!.date)
-                      .sort()[0],
-                  );
+                  A(sharedFrom);
+                  B(sharedTo);
                 }}
               >
                 Use shared history
               </button>
+              <small>
+                {sharedFrom
+                  ? "Longest uninterrupted overlap · " +
+                    sharedFrom +
+                    " – " +
+                    sharedTo
+                  : "No complete shared window of two or more sessions."}
+              </small>
             </div>
           )}
           {issue && <p className="error">{issue}</p>}
@@ -342,85 +497,93 @@ export function Personal({ start, close }: Props) {
       ) : (
         <>
           <div className="row">
-            {[["AAPL", "MSFT"], ["BTC", "ETH"], ["GOLD"], ["GOLD", "WTI"]].map(
-              (a) => (
-                <button
-                  key={a.join()}
-                  className="action"
-                  onClick={() => {
-                    S(a);
-                    W(0);
-                    Q("");
-                    A(
-                      a.length === 1
+            {[
+              ["MSFT", "IBM"],
+              ["AAPL", "MSFT"],
+              ["VTSMX", "VBTLX"],
+              ["BTC", "ETH"],
+              ["GOLD"],
+              ["GOLD", "SILVER"],
+              ["GOLD", "WTI"],
+            ].map((a) => (
+              <button
+                key={a.join()}
+                className="action"
+                onClick={() => {
+                  S(a);
+                  W(0);
+
+                  A(
+                    a.includes("MSFT") || a.includes("VBTLX")
+                      ? "2025-01-02"
+                      : a.length === 1 || a.includes("SILVER")
                         ? "1970-01-01"
                         : a.includes("WTI")
                           ? "1986-01-01"
                           : "2024-01-02",
-                    );
-                    B(a.includes("GOLD") ? "2026-11-30" : "2024-12-31");
-                  }}
-                >
-                  {a.join(" + ")}
-                </button>
-              ),
-            )}
+                  );
+                  B(
+                    Object.hasOwn(archives, a[0])
+                      ? stockCutoff
+                      : a.includes("SILVER")
+                        ? "2026-09-30"
+                        : a.includes("GOLD")
+                          ? "2026-11-30"
+                          : "2024-12-31",
+                  );
+                }}
+              >
+                {a.join(" + ")}
+              </button>
+            ))}
           </div>
           {names.some((n) => commodities.includes(n)) && (
             <p>
-              Monthly average USD prices · Gold per troy ounce, WTI per barrel.
-              Hypothetical benchmark units. Source ·{" "}
+              Monthly average USD prices · Gold and silver per troy ounce, WTI
+              per barrel. Hypothetical benchmark units. Source ·{" "}
               <a href="https://github.com/datasets/gold-prices">DataHub gold</a>{" "}
               /{" "}
               <a href="https://github.com/datasets/oil-prices">
                 US EIA via DataHub
+              </a>{" "}
+              /{" "}
+              <a href="https://doi.org/10.5281/zenodo.23738959">
+                AlyawmGold silver, converted to month-end · CC BY 4.0
               </a>
               .
             </p>
           )}
-          <input
-            placeholder="Search tickers · AAPL, BTC, MSFT…"
-            aria-label="Search tickers"
-            value={query}
-            onChange={(e) => Q(e.target.value)}
+          <Universe
+            onWindows={setWindows}
+            selected={syms}
+            choose={(items) => {
+              if (
+                items.some((k) => Object.hasOwn(archives, k)) &&
+                to > stockCutoff
+              ) {
+                B(stockCutoff);
+                if (from >= stockCutoff) A("2025-01-02");
+              }
+              S(items);
+              W(0);
+              E("");
+            }}
+            range={(lo, hi) => {
+              A(lo);
+              B(hi);
+            }}
+            importSymbol={(k) => {
+              P(true);
+              T("");
+              W(0);
+              E("");
+              target(k);
+            }}
           />
-          <div className="row">
-            {names.map((s) => (
-              <button
-                className="action active"
-                key={s}
-                onClick={() => {
-                  S(syms.filter((v) => v !== s));
-                  W(0);
-                }}
-              >
-                {s} ×
-              </button>
-            ))}
-          </div>
-          <div className="symbols">
-            {choices
-              .filter((v) => !syms.includes(v))
-              .map((k) => (
-                <button key={k} onClick={() => S([...syms, k])}>
-                  {k}{" "}
-                  <small>
-                    {archives[k] ||
-                      (commodities.includes(k) ? "Monthly" : "Crypto")}
-                  </small>
-                </button>
-              ))}
-          </div>
           <small>
-            Coverage · Crypto from Coin Metrics through May 2026. US tickers
-            show their last catalogue date. For other US tickers, SOL, daily
-            gold, silver, oil, bonds or funds use a private USD CSV.
-          </small>
-          <small>
-            {choices.length} catalogue entries · Some years or trading days may
-            be absent. Symbols without complete history, including OTC listings,
-            can use private CSVs. USD price returns exclude separate dividend
-            payments. Check splits at the source.
+            US prices stop on 31 December 2025. No live feed. Personal replays
+            account for recorded splits and exclude dividends. Some years load
+            from a fixed copy of the source archive on GitHub.
           </small>
           <small>
             US series via{" "}
@@ -442,6 +605,16 @@ export function Personal({ start, close }: Props) {
           </small>
         </>
       )}
+      <YearRing
+        windows={privateData ? intersect(ranges) : windows}
+        limit={limit}
+        from={from}
+        to={to}
+        change={(x, y) => {
+          A(x);
+          B(y);
+        }}
+      />
       <div className="row">
         {[from, to].map((d, i) => (
           <label key={i}>
@@ -449,7 +622,7 @@ export function Personal({ start, close }: Props) {
             <input
               type="date"
               min="1970-01-01"
-              max={new Date().toISOString().slice(0, 10)}
+              max={limit}
               value={d}
               onChange={(e) => (i ? B : A)(e.target.value)}
             />
@@ -498,6 +671,14 @@ export function Personal({ start, close }: Props) {
         rate for all uninvested USD. Schedule deposits or withdrawals from the
         terminal.
       </small>
+      <button
+        className="action"
+        disabled={!names.length || busy}
+        onClick={() => launch(true)}
+      >
+        Verify selected dates
+      </button>
+      {review && <p role="status">{review}</p>}
       {err && (
         <p className="error" role="alert">
           {err}
@@ -517,7 +698,7 @@ export function Personal({ start, close }: Props) {
             fees < 10000
           )
         }
-        onClick={launch}
+        onClick={() => launch()}
       >
         {busy ? "Checking sessions…" : "Start personal replay"}
       </button>
