@@ -130,7 +130,8 @@ function Terminal({
       Math.max(0, r.clock - (m.monthly ? 12 : 29)),
       r.clock,
     ]),
-    [at, A] = useState(r.clock),
+    [selected, A] = useState(r.clock),
+    at = Math.min(selected, r.clock),
     [duration, U] = useState(m.monthly ? "1Y" : "1M"),
     [paused, Q] = useState(false);
   const host = useRef<HTMLElement>(null),
@@ -148,7 +149,11 @@ function Terminal({
     other = results[alt]?.points[Math.min(at, clock)];
   const base = other || benchmark.points[Math.min(at, clock)],
     gap = p.value - base.value,
-    summary = score(path.points, benchmark.points, m.monthly ? 12 : 252);
+    summary = score(
+      path.points,
+      benchmark.points,
+      m.monthly ? 12 : m.daily ? 365 : 252,
+    );
   const trades = path.fills.filter((f) => f.date <= m.dates[at]),
     trade = trades.at(-1);
   const view = {
@@ -162,7 +167,7 @@ function Terminal({
     at: Math.min(at, clock),
     select: (i: number) => {
       P(false);
-      A(i);
+      A(clamp(i, 0, clock));
       tone();
     },
     zoom: (z: [number, number]) => {
@@ -178,7 +183,10 @@ function Terminal({
     }
     const n = Math.min(end, clock + amount);
     A(n);
-    Z(([lo, hi]) => [Math.max(0, n - Math.max(29, hi - lo)), n]);
+    Z(([lo, hi]) => [
+      Math.max(0, n - Math.max(m.monthly ? 12 : 29, hi - lo)),
+      n,
+    ]);
     update({ ...r, clock: n });
   };
   function open(v: string, tab = "Allocation") {
@@ -290,7 +298,7 @@ function Terminal({
     return () => clearTimeout(id);
   }, [playing, speed, r, intro, modal]);
   useEffect(() => {
-    if (at > clock) A(clock);
+    if (selected > clock) A(clock);
     if (range[1] > clock) Z([Math.max(0, clock - 29), clock]);
   }, [clock]);
   const editor = modal === "Fork here" || modal === "Manage";

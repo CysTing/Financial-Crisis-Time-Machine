@@ -68,6 +68,7 @@ export function Plot({
     y = (n: number) => 38 + (258 * (high - n)) / (high - low),
     z = (n: number) => 400 - (n / depth) * 85;
   const pos = (e: PointerEvent<SVGSVGElement>) => {
+    if (lo === hi) return lo;
     const rect = e.currentTarget.getBoundingClientRect();
     return (
       lo +
@@ -227,7 +228,7 @@ export function Plot({
               </circle>
             );
           })}
-        {decision >= lo && decision <= hi && decision > 0 && (
+        {decision >= lo && decision <= hi && active > 0 && (
           <g>
             <path d={"M" + x(decision - lo) + " 38V296"} stroke="#fff500" />
             <text
@@ -330,7 +331,7 @@ export function Arc({ m, r, select, at, results }: View) {
     n = Math.max(1, r.clock - start);
   const x = (i: number) => 278 + ((i - start) / n) * 924,
     y = (v: number) => 32 + 123 * ((v - 740) / 620) ** 2;
-  const dec = r.branches[r.active].split || -100,
+  const dec = r.active ? r.branches[r.active].split : -100,
     small = window.innerWidth < 760;
   const inspect = (e: PointerEvent<SVGSVGElement>) => {
     const b = e.currentTarget.getBoundingClientRect();

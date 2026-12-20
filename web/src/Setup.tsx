@@ -1,4 +1,4 @@
-import { useState, useEffect, type ReactNode } from "react";
+import { useMemo, useState, useEffect, type ReactNode } from "react";
 import { X, Trash2 } from "lucide-react";
 import {
   archives,
@@ -6,6 +6,8 @@ import {
   cryptoSymbols,
   loadMarket,
   parseCsv,
+  fields,
+  csvHeaders,
   listRuns,
   readRun,
   saveAs,
@@ -134,6 +136,7 @@ export function Personal({ start, close }: Props) {
   const [syms, S] = useState(["BTC", "ETH"]),
     [query, Q] = useState(""),
     [csv, T] = useState(""),
+    [columns, mapColumns] = useState<string[]>([]),
     [calendar, K] = useState("US"),
     [adjusted, D] = useState(false),
     [err, E] = useState(""),
@@ -144,14 +147,15 @@ export function Personal({ start, close }: Props) {
     ...commodities,
     ...Object.keys(archives),
   ].filter((s) => s.includes(query.trim().toUpperCase()));
-  let rows: ReturnType<typeof parseCsv> | undefined,
-    issue = "";
-  if (privateData && csv)
+  const headers = useMemo(() => csvHeaders(csv), [csv]);
+  const { rows, issue } = useMemo(() => {
+    if (!privateData || !csv) return {};
     try {
-      rows = parseCsv(csv, adjusted);
+      return { rows: parseCsv(csv, adjusted, columns) };
     } catch (e) {
-      issue = String(e);
+      return { issue: String(e) };
     }
+  }, [csv, privateData, adjusted, columns]);
   const names = privateData ? Object.keys(rows || {}) : syms;
   async function launch() {
     U(true);
@@ -164,6 +168,7 @@ export function Personal({ start, close }: Props) {
         to,
         calendar,
         adjusted,
+        columns: privateData ? columns : undefined,
       };
       const m = await loadMarket(source, rows);
       const r = makeRun(
@@ -224,7 +229,11 @@ export function Personal({ start, close }: Props) {
                 accept=".csv"
                 onChange={async (e) => {
                   const f = e.target.files?.[0];
-                  if (f) T(await f.text());
+                  if (f) {
+                    mapColumns([]);
+                    W(0);
+                    T(await f.text());
+                  }
                 }}
               />
             </label>
@@ -261,6 +270,32 @@ export function Personal({ start, close }: Props) {
             confirmed cash payout per unit at delisting. Include each trading
             session. Private files stay on this device.
           </small>
+          {csv && (
+            <details>
+              <summary>Map CSV columns · {headers.length} fields</summary>
+              <div className="row">
+                {headers.map((header, i) => (
+                  <label key={i}>
+                    {header}
+                    <select
+                      value={columns[i] || ""}
+                      onChange={(e) => {
+                        const next = columns.slice();
+                        next[i] = e.target.value;
+                        mapColumns(next);
+                        W(0);
+                      }}
+                    >
+                      <option value="">Automatic</option>
+                      {[...fields, "Ignore"].map((f) => (
+                        <option key={f}>{f}</option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+              </div>
+            </details>
+          )}
           {rows && (
             <div className="stack">
               {Object.entries(rows).map(([n, a]) => (

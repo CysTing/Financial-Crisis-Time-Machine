@@ -19,7 +19,7 @@ Hardcore locks decisions to the latest close and disables branching. Finish the 
 - The engine queues a close-based decision for the next eligible close. Existing units earn the movement to the fill. A new manual instruction can replace a pending target. Rebalances sell before buying, allow fractional units and charge the configured basis points per side. No borrowing, tax or spread model is included. The initial benchmark buys the first symbol. Uninvested cash may earn a fixed savings rate.
 - Scheduled deposits and withdrawals affect net contributions. Performance compounds returns with incoming cash added to the opening denominator and external flows removed from the change in value. Drawdown is relative to the compounded high. Withdrawals reserve cash first. Shortfalls can trigger proportional or ordered sales, wait for manual funding or wait for cash. If several requests accumulate, the first outstanding policy governs the queue.
 - The two rule editors share up to eight comparisons between a close and its 2–999 session simple average. Use above, below, crossesAbove or crossesBelow with && and ||. For example, `crossesBelow(close(SPY), sma(close(SPY), 50))` can target cash. Rules cannot execute scripts. A rule evaluates at a close, so sustained conditions can request a target on consecutive dates.
-- Risk statistics use sample volatility and a zero reference rate for Sharpe. The challenge weights preservation and drawdown at 35% each, then Sharpe and benchmark-relative return at 15% each. Prices, benchmarks and scores are educational simulations. They are unsuitable for making live trading decisions.
+- Risk statistics annualize monthly, US-session and daily observations by 12, 252 and 365 respectively. Recovery counts sessions below peak. Distribution groups returns by nearest bucket. Risk statistics use sample volatility and a zero reference rate for Sharpe. The challenge weights preservation and drawdown at 35% each, then Sharpe and benchmark-relative return at 15% each. Prices, benchmarks and scores are educational simulations. They are unsuitable for making live trading decisions.
 
 ## Free coverage and source register
 
@@ -36,7 +36,7 @@ The catalogue is **incomplete**. There is no verified point-in-time S&P 500 or N
 
 ### Private USD histories and portability
 
-Use **Personal simulator → Private CSV → Download template**. Choose one calendar per file and choose Close or Adj Close. Import 1–30 symbols. Keep dates unique and increasing within each symbol and include all required sessions. Use **Use shared history** to set the overlapping range. The upload stays in browser memory and local IndexedDB. Browser data can be cleared or evicted.
+Use **Personal simulator → Private CSV → Download template**. Use **Map CSV columns** for nonstandard headers. Choose one calendar per file and choose Close or Adj Close. Import 1–30 symbols. Keep dates unique and increasing within each symbol and include all required sessions. Use **Use shared history** to set the overlapping range. The upload stays in browser memory and local IndexedDB. Browser data can be cleared or evicted.
 
 ```csv
 Date,Symbol,Open,High,Low,Close,Volume

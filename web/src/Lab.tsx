@@ -51,9 +51,17 @@ function corr(a: number[], b: number[]) {
 const menus = [
   [],
   ["Bollinger", "SMA 20 / 50", "RSI 14", "MACD", "Volume"],
-  ["Drawdown", "Volatility", "Sharpe", "Correlation", "Daily returns"],
+  [
+    "Drawdown",
+    "Volatility",
+    "Sharpe",
+    "Correlation",
+    "Returns",
+    "Distribution",
+    "Recovery",
+  ],
   ["Weights", "Sectors", "Contribution"],
-  ["Compounding", "Cash flows", "Realized / open"],
+  ["Compounding", "Cash flows", "Realized / open", "Return", "Costs"],
   ["Announcements"],
 ];
 export default function Lab({
@@ -78,7 +86,8 @@ export default function Lab({
   const choice = menus[mode][kind];
   const bars = m.bars?.[sym],
     candles = !!bars && bars.slice(lo, hi + 1).every(Boolean);
-  const year = m.monthly ? 12 : 252;
+  const year = m.monthly ? 12 : m.daily ? 365 : 252;
+  const histogram = mode === 2 && kind === 5;
   let status = "";
   if (mode === 1) {
     if (kind === 4 && !bars?.slice(lo, hi + 1).some((b) => b?.volume != null))
@@ -116,6 +125,7 @@ export default function Lab({
         ...more,
       });
     const heat = mode === 2 && kind === 3;
+    let categories = dates;
     if (mode === 1) {
       const p = m.prices
         .slice(0, hi + 1)
@@ -184,7 +194,43 @@ export default function Lab({
           { type: "bar" },
         );
     } else if (mode === 2) {
-      if (heat) {
+      if (histogram) {
+        const series = results.map((path) =>
+          path.points
+            .slice(Math.max(1, lo), hi + 1)
+            .map((p) => p.returns * 100),
+        );
+        const bound = Math.max(
+          0.01,
+          ...series.map((a) => a.reduce((s, v) => Math.max(s, Math.abs(v)), 0)),
+        );
+        const step = bound / 6;
+        categories = Array.from(
+          { length: 13 },
+          (_, k) => ((k - 6) * step).toFixed(bound < 1 ? 3 : 2) + "%",
+        );
+        series.forEach((arr, i) => {
+          const counts = categories.map(() => 0);
+          arr.forEach(
+            (v) =>
+              counts[Math.max(0, Math.min(12, 6 + Math.round(v / step)))]++,
+          );
+          line(r.branches[i].name, counts, colors[i], { type: "bar" });
+        });
+      } else if (kind === 6) {
+        results.forEach((path, i) => {
+          let age = 0;
+          line(
+            r.branches[i].name,
+            path.points
+              .slice(0, hi + 1)
+              .map((p) => (age = p.draw < -1e-10 ? age + 1 : 0))
+              .slice(lo),
+            colors[i],
+            { areaStyle: { opacity: 0.11 } },
+          );
+        });
+      } else if (heat) {
         const values = m.symbols.map((_, i) =>
           returns(
             m.prices.slice(Math.max(0, at - 63), at + 1).map((row) => row[i]),
@@ -265,38 +311,60 @@ export default function Lab({
         ),
       );
     } else {
-      const series =
-        kind === 0
-          ? ["Account", "Net invested"]
-          : kind === 1
-            ? ["Cash flows", "Interest"]
-            : ["Realized", "Open"];
-      series.forEach((s, k) =>
-        line(
-          s,
-          points.map((p) =>
-            kind === 0
-              ? k
-                ? p.net
-                : p.value
-              : kind === 1
-                ? k
-                  ? p.interest
-                  : p.flow
-                : k
-                  ? p.open
-                  : p.realized,
+      if (kind === 3) {
+        results.forEach((path, i) =>
+          line(
+            r.branches[i].name,
+            path.points.slice(lo, hi + 1).map((p) => (p.performance - 1) * 100),
+            colors[i],
           ),
-          colors[k],
-          kind === 1 ? { type: "bar" } : {},
-        ),
-      );
+        );
+      } else if (kind === 4) {
+        line(
+          "Cumulative costs",
+          points.map((p) => p.fees),
+          colors[3],
+        );
+        line(
+          "Cash interest",
+          points.map((p) => p.interest),
+          colors[2],
+        );
+      } else {
+        const series =
+          kind === 0
+            ? ["Account", "Net invested"]
+            : kind === 1
+              ? ["Cash flows", "Interest"]
+              : ["Realized", "Open"];
+        series.forEach((s, k) =>
+          line(
+            s,
+            points.map((p) =>
+              kind === 0
+                ? k
+                  ? p.net
+                  : p.value
+                : kind === 1
+                  ? k
+                    ? p.interest
+                    : p.flow
+                  : k
+                    ? p.open
+                    : p.realized,
+            ),
+            colors[k],
+            kind === 1 ? { type: "bar" } : {},
+          ),
+        );
+      }
     }
     const axis = {
       axisLabel: { color: "#a4becb", hideOverlap: true },
       splitLine: { lineStyle: { color: "#24343e" } },
     };
     plot.setOption({
+      animation: !matchMedia("(prefers-reduced-motion: reduce)").matches,
       animationDuration: 380,
       textStyle: { fontFamily: "Exo 2" },
       legend: { type: "scroll", textStyle: { color: "#fff" }, top: 8 },
@@ -312,7 +380,7 @@ export default function Lab({
         bottom: heat ? 76 : 24,
         containLabel: true,
       },
-      xAxis: { ...axis, type: "category", data: heat ? m.symbols : dates },
+      xAxis: { ...axis, type: "category", data: heat ? m.symbols : categories },
       yAxis: heat
         ? { ...axis, type: "category", data: m.symbols }
         : { ...axis, type: "value", scale: true },
@@ -328,7 +396,7 @@ export default function Lab({
         : undefined,
       series: lines,
     });
-    if (!heat)
+    if (!heat && !histogram)
       plot.getZr().on("click", (e) => {
         const [i] = plot.convertFromPixel({ gridIndex: 0 }, [
           e.offsetX,
@@ -398,9 +466,13 @@ export default function Lab({
       <small>
         {status}{" "}
         {mode === 2
-          ? " · Percentages except Sharpe and correlation · 21 sessions / " +
-            year +
-            " annualized · 63-session correlations"
+          ? histogram
+            ? " · Session count by return bucket"
+            : kind === 6
+              ? " · Sessions below the previous peak"
+              : " · Percentages except Sharpe and correlation · 21 sessions / " +
+                year +
+                " annualized · 63-session correlations"
           : ""}
         {mode === 3
           ? kind === 2
@@ -408,7 +480,8 @@ export default function Lab({
             : "Percent of portfolio"
           : ""}
         {mode === 4
-          ? "P&L " +
+          ? (kind === 3 ? "Compounded return (%) · " : "") +
+            "P&L " +
             money(current.profit) +
             " · Net invested " +
             money(current.net) +

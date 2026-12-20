@@ -7,6 +7,7 @@ export type Market = {
   bars?: Record<string, (Bar | null)[]>;
   closed?: boolean[][];
   monthly?: boolean;
+  daily?: boolean;
   exits?: ({ date: string; amount: number } | null)[];
   sectors?: string[];
   membership?: string[];
@@ -78,6 +79,7 @@ export type Source = {
   to: string;
   calendar?: string;
   adjusted?: boolean;
+  columns?: string[];
   scenario?: string;
 };
 export type Fill = {

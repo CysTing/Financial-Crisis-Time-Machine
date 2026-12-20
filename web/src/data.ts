@@ -55,14 +55,49 @@ const iso = (s: string) =>
   /^\d{4}-\d\d-\d\d$/.test(s) &&
   isFinite(Date.parse(s)) &&
   new Date(s).toISOString().slice(0, 10) === s;
-export function parseCsv(input: string, adjusted: boolean) {
+export function csvHeaders(input: string) {
+  return (
+    Papa.parse<string[]>(input, { preview: 1, skipEmptyLines: "greedy" })
+      .data[0] || []
+  );
+}
+export const fields = [
+  "Date",
+  "Symbol",
+  "Open",
+  "High",
+  "Low",
+  "Close",
+  "Adj Close",
+  "Volume",
+  "Settlement",
+];
+export function parseCsv(
+  input: string,
+  adjusted: boolean,
+  columns: string[] = [],
+) {
+  const mapped = columns.filter((c) => c && c !== "Ignore");
+  if (
+    mapped.some((c) => !fields.includes(c)) ||
+    new Set(mapped).size !== mapped.length
+  )
+    throw Error("Map each price field only once.");
   const parsed = Papa.parse<Record<string, string>>(input, {
     header: true,
     skipEmptyLines: "greedy",
-    transformHeader: (s) => s.toLowerCase().replace(/[ _-]/g, ""),
+    transformHeader: (s, i) =>
+      columns[i] === "Ignore"
+        ? "skip" + i
+        : (columns[i] || s).toLowerCase().replace(/[ _-]/g, ""),
   });
   if (parsed.errors.length)
     throw Error("CSV error: " + parsed.errors[0].message);
+  if (
+    parsed.meta.renamedHeaders &&
+    Object.keys(parsed.meta.renamedHeaders).length
+  )
+    throw Error("Duplicate columns. Map one to Ignore.");
   const out: Series = Object.create(null);
   for (const [i, row] of parsed.data.entries()) {
     const sym = (row.symbol || row.ticker || "ASSET").trim().toUpperCase();
@@ -72,6 +107,7 @@ export function parseCsv(input: string, adjusted: boolean) {
     if (
       !/^[A-Z0-9.^_/-]{1,25}$/.test(sym) ||
       !iso(date) ||
+      date < "1970-01-01" ||
       !isFinite(price) ||
       price <= 0
     )
@@ -240,6 +276,7 @@ export async function loadMarket(s: Source, input?: Series): Promise<Market> {
     exits,
     version,
     monthly,
+    daily: anyDaily,
     label: monthly
       ? "Monthly benchmark"
       : s.kind === "csv"
@@ -379,7 +416,7 @@ export async function restore(r: Run, privateFile?: string) {
   let m: Market | undefined;
   if (s?.kind === "csv") {
     m = privateFile
-      ? await loadMarket(s, parseCsv(privateFile, !!s.adjusted))
+      ? await loadMarket(s, parseCsv(privateFile, !!s.adjusted, s.columns))
       : await get("csv:" + r.version);
     if (!m) throw Error("Select the matching private CSV alongside this save.");
   } else if (s?.kind === "archive") m = await loadMarket(s);
