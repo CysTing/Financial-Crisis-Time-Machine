@@ -91,6 +91,22 @@ export function parseRule(text: string, symbols: string[]) {
   if (depth) throw Error("Close each group with a right parenthesis.");
   return result;
 }
+// Only session calendars are consulted beyond t. A month-end on a weekend
+// still evaluates a mixed portfolio at its last common trading close.
+export function scheduled(m: Market, t: number, frequency: string) {
+  if (m.closed?.[t]?.some(Boolean)) return false;
+  if (frequency === "Daily") return true;
+  if (frequency === "None") return false;
+  let next = t + 1;
+  while (next < m.dates.length && m.closed?.[next]?.some(Boolean)) next++;
+  const day = m.dates[t],
+    after = m.dates[next];
+  if (frequency === "Yearly") return day.slice(0, 4) !== after?.slice(0, 4);
+  if (frequency === "Quarterly" && Number(day.slice(5, 7)) % 3 !== 0)
+    return false;
+  return day.slice(0, 7) !== after?.slice(0, 7);
+}
+
 export function testRule(cs: Condition[], m: Market, t: number) {
   const details: string[] = [],
     values: boolean[] = [],

@@ -13,7 +13,14 @@ import {
   type Flow,
   type Policy,
 } from "./model.ts";
-import { formula, parseRule, testRule, ops, type Condition } from "./rules.ts";
+import {
+  formula,
+  parseRule,
+  testRule,
+  scheduled,
+  ops,
+  type Condition,
+} from "./rules.ts";
 import { Panel } from "./Setup.tsx";
 type Props = {
   m: Market;
@@ -71,6 +78,21 @@ export function Editor({ m, r, p, at, close, update, fork, initial }: Props) {
     } catch (e) {
       reverseIssue = String(e);
     }
+  const trigger = !issue && testRule(conditions, m, at);
+  const fallback =
+    reverse && !reverseIssue && testRule(parseRule(reverse, m.symbols), m, at);
+  const outcome =
+    p.owed > 0
+      ? "Withdrawal takes priority. No order will queue."
+      : !scheduled(m, at, cadence)
+        ? "Outside the scheduled check. No order will queue."
+        : trigger && trigger.hit
+          ? fallback && fallback.hit
+            ? "Both match. Primary target wins."
+            : "Primary target queues for the next eligible close."
+          : fallback && fallback.hit
+            ? "Return to the starting allocation at the next eligible close."
+            : "Hold current positions.";
   const presetKey = "ftm:preset:" + m.symbols.join("|");
   function preset(save: boolean) {
     try {
@@ -530,17 +552,14 @@ export function Editor({ m, r, p, at, close, update, fork, initial }: Props) {
           ) : (
             <>
               <small>
-                At {m.dates[at]} ·{" "}
-                {testRule(conditions, m, at).hit
-                  ? "Target condition met"
-                  : "Target condition unmet"}{" "}
-                · {testRule(conditions, m, at).detail} ·{" "}
-                {reverse &&
-                !reverseIssue &&
-                testRule(parseRule(reverse, m.symbols), m, at).hit
-                  ? "Return condition met. Primary target has priority."
-                  : "Hold when neither matches."}
+                At {m.dates[at]} · {trigger && trigger.detail}{" "}
+                {fallback && " · Return signal · " + fallback.detail}
               </small>
+              {!reverseIssue && (
+                <p role="status" className="gold">
+                  {outcome}
+                </p>
+              )}
               {conditions.length < 8 && (
                 <button
                   className="action"
@@ -735,8 +754,8 @@ export function Editor({ m, r, p, at, close, update, fork, initial }: Props) {
         )}
       {tab === "Rule" && (
         <small>
-          The rule takes over from the scheduled strategy. When it does not
-          trigger, the current holdings stay in place.
+          This rule replaces the scheduled strategy. Checks use only prices
+          revealed by the selected close.
         </small>
       )}
       {err && (

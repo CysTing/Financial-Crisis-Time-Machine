@@ -18,9 +18,16 @@ const create = async (width, height) => {
     reducedMotion: "reduce",
   });
   page.on("pageerror", (e) => errors.push(e.message));
+  if (process.env.CAPTURE)
+    page.on("console", (msg) => {
+      if (["error", "warning"].includes(msg.type()))
+        console.log(msg.type(), msg.text().slice(0, 140));
+    });
   page.setDefaultTimeout(15000);
   await page.goto(url);
   await page.waitForSelector(".orb");
+  assert.equal(await page.title(), "Financial Time Machine");
+  assert.equal(await page.locator("vite-error-overlay").count(), 0);
   return {
     page,
     click: (name) =>
@@ -37,11 +44,15 @@ try {
   await click("Synthetic demo");
   await click("Set date");
   await page.waitForSelector(".orb");
+  assert.equal(await page.title(), "Financial Time Machine");
+  assert.equal(await page.locator("vite-error-overlay").count(), 0);
   assert.match(await page.locator(".sourceSwitch").innerText(), /synthetic/i);
   await click("Campaign data");
   await click("Historical");
   await click("Set date");
   await page.waitForSelector(".orb");
+  assert.equal(await page.title(), "Financial Time Machine");
+  assert.equal(await page.locator("vite-error-overlay").count(), 0);
   await click("Sandbox");
   await click(/enter 2008/i);
   await click(/fork here/i);
@@ -61,7 +72,9 @@ try {
       .locator(".inspector")
       .getByText(/Sold to cash/i)
       .waitFor();
-    return p.locator(".inspector").innerText();
+    return (
+      await p.locator(".inspector > :not(.sheetHandle)").allInnerTexts()
+    ).join(" ");
   };
   const state = await advance(page, click);
   for (const name of [
@@ -82,15 +95,51 @@ try {
           : ".ec canvas",
     );
     if (name === "Risk Laboratory") {
+      await click("Correlation");
+      await click("Values");
+      await page
+        .getByRole("dialog")
+        .getByText("VBTLX", { exact: true })
+        .waitFor();
+      await page.getByLabel("Chart observation").press("ArrowRight");
+      assert.equal(
+        await page.getByLabel("Chart observation").inputValue(),
+        "1",
+      );
+      await click("Close");
       await click("Distribution");
       await click("Recovery");
+    }
+    if (name === "Market Analysis") {
+      await click("RSI 14");
+      await click("Values");
+      await page.getByRole("dialog").getByText("RSI · simple 14").waitFor();
+      await page.getByLabel("Chart observation").press("ArrowLeft");
+      await page
+        .getByRole("dialog")
+        .getByText("15 Sept 2008", { exact: true })
+        .waitFor();
+      await click("Next observation");
+      await click("Close");
     }
     if (name === "Investment Performance") {
       await click("Return");
       await click("Costs");
     }
   }
-  assert.equal(await page.locator(".inspector").innerText(), state);
+  assert.equal(
+    (
+      await page.locator(".inspector > :not(.sheetHandle)").allInnerTexts()
+    ).join(" "),
+    state,
+  );
+  await click("Read comparison values");
+  await page
+    .getByRole("dialog")
+    .getByText(/Sold to cash|Buy and Hold/)
+    .first()
+    .waitFor();
+  await page.keyboard.press("Escape");
   await page.locator(".gap").click();
   await page.locator(".ledger").waitFor();
   assert.match(await page.locator(".difference").innerText(), /16 Sept 2008/i);
@@ -133,6 +182,55 @@ try {
   });
   await mobile.click(/Restore as new run/i);
   await mobile.page.waitForSelector(".branches button:nth-child(2)");
+  const audioSupported = await mobile.page.evaluate(
+    () => typeof AudioContext !== "undefined",
+  );
+  if (audioSupported) {
+    await mobile.click("Sound on");
+    await mobile.page.getByRole("button", { name: "Sound settings" }).waitFor();
+  } else
+    assert.ok(
+      await mobile.page
+        .getByRole("button", { name: "Sound unavailable" })
+        .isDisabled(),
+    );
+  await mobile.page.evaluate(() => document.fonts.ready.then(() => true));
+  for (const width of [320, 360, 390]) {
+    await mobile.page.setViewportSize({ width, height: 844 });
+    const [inspector, playback] = await Promise.all(
+      [".inspector", ".playback"].map((s) =>
+        mobile.page.locator(s).boundingBox(),
+      ),
+    );
+    assert.ok(inspector.y + inspector.height <= playback.y + 1);
+    const [nav, badge, audio] = await mobile.page.evaluate(() =>
+      [".bar nav", ".bar .source b", ".audio"].map((s) => {
+        const { left, right } = document
+          .querySelector(s)
+          .getBoundingClientRect();
+        return [left, right];
+      }),
+    );
+    assert.ok(
+      nav[1] <= badge[0] && badge[1] + 2 <= audio[0],
+      JSON.stringify({ width, nav, badge, audio }),
+    );
+    assert.ok(
+      await mobile.page
+        .locator(".plots .axisValue")
+        .evaluateAll(
+          (nodes) =>
+            nodes.length > 0 &&
+            nodes.every((n) => n.getBoundingClientRect().left >= 1),
+        ),
+    );
+  }
+  if (process.env.CAPTURE)
+    await mobile.page.screenshot({
+      path: "../../narrow-audio.png",
+      fullPage: true,
+    });
+  if (audioSupported) await mobile.click("Sound off");
   const normalize = (s) => s.replace(/\s+/g, "");
   assert.equal(
     normalize(await advance(mobile.page, mobile.click)),
@@ -143,6 +241,9 @@ try {
   if (process.env.CAPTURE)
     await mobile.page.screenshot({ path: "../../comparison-phone.png" });
   await mobile.click("Close");
+  await mobile.click(/Hide trade inspector/i);
+  assert.equal(await mobile.page.locator(".tradeInfo").isVisible(), false);
+  await mobile.click(/Show trade inspector/i);
   await mobile.click("Time machine home");
   await mobile.click(/enter 2008/i);
   await mobile.page.waitForSelector(".ticket");
@@ -152,6 +253,11 @@ try {
   );
   await mobile.click("Time machine home");
   await mobile.click(/personal simulator/i);
+  await mobile.click("Bonds");
+  await mobile.page
+    .locator(".symbols")
+    .getByText("VBTLX", { exact: true })
+    .waitFor();
   await mobile.click("S&P 500");
   await mobile.page.getByLabel("Search tickers").fill("MSFT");
   await mobile.page.locator(".symbols").getByText("MSFT").first().waitFor();
@@ -170,6 +276,16 @@ try {
   await mobile.page
     .getByText(/2 assets · 250 closes · 2025-01-02 – 2025-12-31/)
     .waitFor();
+  await mobile.page.locator(".pricePreview svg").waitFor();
+  await mobile.page.locator(".pricePreview").scrollIntoViewIfNeeded();
+  if (process.env.CAPTURE)
+    await mobile.page.screenshot({ path: "../../price-preview.png" });
+  await mobile.page.getByLabel("Preview asset").selectOption("1");
+  await mobile.page.getByLabel("Preview close").press("ArrowLeft");
+  assert.equal(
+    await mobile.page.getByLabel("Preview close").inputValue(),
+    "248",
+  );
   await mobile.click(/Use verified overlap/);
   await mobile.click("Verify selected dates");
   await mobile.page
@@ -205,7 +321,9 @@ try {
   await mobile.click("Use shared history");
   await mobile.click("Verify selected dates");
   await mobile.page.getByText(/2 assets · 4 closes .*Calendar days/).waitFor();
-  await mobile.page.getByRole("combobox", { name: "Calendar", exact: true }).selectOption("US");
+  await mobile.page
+    .getByRole("combobox", { name: "Calendar", exact: true })
+    .selectOption("US");
   await mobile.page.locator("input[type=file]").setInputFiles({
     name: "prices.csv",
     mimeType: "text/csv",
@@ -249,8 +367,99 @@ try {
   await mobile.click(/add to schedule/i);
   await mobile.click(/Apply schedule/i);
   await mobile.page.getByText(/Unpaid/i).waitFor();
+  const pendingSave = mobile.page.waitForEvent("download");
+  await mobile.click("Report");
+  await mobile.click(/download save/i);
+  const pendingData = await fs.readFile(await (await pendingSave).path());
+  await mobile.click("Close");
   await mobile.click(/Next day/i);
   await mobile.page.getByText(/Withdrawal paid/i).waitFor();
+  const transfer = await create(1280, 900);
+  await transfer.click("Saved runs");
+  const upload = async (record) =>
+    transfer.page.locator('input[accept=".json"]').setInputFiles({
+      name: "run.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(record)),
+    });
+  const corrupt = JSON.parse(data);
+  corrupt.branches[1].parent = 1;
+  await upload(corrupt);
+  await transfer.click("Restore as new run");
+  await transfer.page.getByText(/Invalid timeline ancestry/).waitFor();
+  await upload({ ...JSON.parse(data), version: "history-gfc-nonexistent" });
+  await transfer.click("Restore as new run");
+  await transfer.page.getByText(/Missing or changed price version/).waitFor();
+  await upload(JSON.parse(pendingData));
+  await transfer.click("Restore as new run");
+  await transfer.page.getByText(/Select the matching private CSV/).waitFor();
+  await transfer.page.locator('input[accept=".csv"]').setInputFiles({
+    name: "prices.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(
+      [
+        "Date,Symbol,USD",
+        ...["ABC", "XYZ", "DEF"].flatMap((s) =>
+          [2, 3, 4, 5].map((d) => "2024-01-0" + d + "," + s + ",20"),
+        ),
+      ].join("\n"),
+    ),
+  });
+  await transfer.click("Restore as new run");
+  await transfer.page.getByText(/Unpaid/i).waitFor();
+  await transfer.click("Next day");
+  await transfer.page.getByText(/Withdrawal paid/i).waitFor();
+  assert.equal(
+    normalize(await transfer.page.locator(".branches").innerText()),
+    normalize(await mobile.page.locator(".branches").innerText()),
+  );
+  await transfer.click("Time machine home");
+  await transfer.click(/Personal simulator/i);
+  await transfer.click("Private CSV");
+  await transfer.page.locator("input[type=file]").setInputFiles({
+    name: "alias.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(
+      [
+        "Date,Symbol,Close,SecurityID,Membership,Sector",
+        "2024-01-02,OLD,9,ISSUER1,Unknown,Retail",
+        "2024-01-03,NEW,10,ISSUER1,Index A,Retail",
+        "2024-01-02,OLD,22,ISSUER2,Index B,Tech",
+        "2024-01-03,OLD,26,ISSUER2,Index B,Tech",
+      ].join("\n"),
+    ),
+  });
+  await transfer.click("Use shared history");
+  await transfer.click("Verify selected dates");
+  await transfer.page
+    .getByText(/NEW · Venue unknown · Retail · Index A/)
+    .waitFor();
+  await transfer.page.getByLabel("Preview close").press("ArrowLeft");
+  await transfer.page
+    .getByText(/OLD · Venue unknown · Retail · Unknown/)
+    .waitFor();
+  await transfer.page.getByLabel("Preview asset").selectOption("1");
+  await transfer.page
+    .getByText(/OLD · Venue unknown · Tech · Index B/)
+    .waitFor();
+  await transfer.page.close();
+  const denied = await create(1280, 900);
+  await denied.page.addInitScript(() =>
+    Object.defineProperty(window, "indexedDB", {
+      get() {
+        throw new Error("Storage unavailable");
+      },
+    }),
+  );
+  await denied.page.reload();
+  await denied.click(/Enter 2008/i);
+  await denied.page.getByText(/Autosave unavailable/).waitFor();
+  const fallback = denied.page.waitForEvent("download");
+  await denied.click(/Download save/);
+  const restored = JSON.parse(await fs.readFile(await (await fallback).path()));
+  assert.equal(restored.mode, "Hardcore");
+  assert.equal(restored.branches.length, 1);
+  await denied.page.close();
   assert.deepEqual(errors, []);
   console.log(
     "Verified first fork, six views, cross-profile restore and Hardcore at",

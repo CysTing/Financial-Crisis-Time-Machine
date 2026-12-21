@@ -1,7 +1,7 @@
 import Papa from "papaparse";
 import { chainSplits, type Split } from "./marketMath.ts";
 import { get, setMany, set, del } from "idb-keyval";
-import type { Run, Market, Source, Bar } from "./model.ts";
+import type { Run, Market, Source, Bar, Identity } from "./model.ts";
 import { strategies, total } from "./model.ts";
 import { parseRule } from "./rules.ts";
 import catalog from "./us.json?raw";
@@ -66,6 +66,7 @@ type RecordRow = {
   date: string;
   price: number;
   bar?: Bar;
+  identity?: Identity;
   settlement?: number;
 };
 type Series = Record<string, RecordRow[]>;
@@ -89,6 +90,10 @@ export const fields = [
   "Adj Close",
   "Volume",
   "Settlement",
+  "SecurityID",
+  "Sector",
+  "Membership",
+  "Exchange",
 ];
 export function parseCsv(
   input: string,
@@ -118,7 +123,10 @@ export function parseCsv(
     throw Error("Duplicate columns. Map one to Ignore.");
   const out: Series = Object.create(null);
   for (const [i, row] of parsed.data.entries()) {
-    const sym = (row.symbol || row.ticker || "ASSET").trim().toUpperCase();
+    const ticker = (row.symbol || row.ticker || row.securityid || "ASSET")
+      .trim()
+      .toUpperCase();
+    const sym = (row.securityid || ticker).trim().toUpperCase();
     const date = row.date?.trim(),
       price = Number(adjusted ? row.adjclose || row.adjustedclose : row.close);
     const bad = (why: string) => Error("Row " + (i + 2) + " · " + why);
@@ -138,6 +146,19 @@ export function parseCsv(
     if (rows.length && rows.at(-1)!.date >= date)
       throw bad("Dates must be unique and increasing for " + sym);
     const record: RecordRow = { date, price };
+    if (row.securityid || row.sector || row.membership || row.exchange) {
+      if (
+        !/^[A-Z0-9.^_/-]{1,25}$/.test(ticker) ||
+        [row.sector, row.membership, row.exchange].some((v) => v?.length > 120)
+      )
+        throw bad("Invalid ticker or instrument fields.");
+      record.identity = {
+        symbol: ticker,
+        sector: row.sector?.trim() || undefined,
+        membership: row.membership?.trim() || undefined,
+        exchange: row.exchange?.trim() || undefined,
+      };
+    }
     if (rows.at(-1)?.settlement != null)
       throw bad(
         "A ticker cannot continue after cash settlement. Use a separate security ID.",
@@ -377,13 +398,30 @@ export async function loadMarket(s: Source, input?: Series): Promise<Market> {
     closed.push(shut);
   }
   if (prices.length < 2) throw Error("Include at least two sessions.");
-  const version = await fingerprint({ symbols, dates, prices, bars, exits });
+  const identities =
+    s.kind === "csv" && symbols.some((k) => data[k]?.some((r) => r.identity))
+      ? Object.fromEntries(
+          symbols.map((k, j) => [
+            k,
+            dates.map((d) => lookup[j].get(d)?.identity ?? null),
+          ]),
+        )
+      : undefined;
+  const version = await fingerprint({
+    symbols,
+    dates,
+    prices,
+    bars,
+    exits,
+    identities,
+  });
   return {
     dates,
     symbols,
     prices,
     bars,
     closed,
+    identities,
     exits,
     version,
     monthly,
@@ -445,7 +483,19 @@ export function validateRun(r: Run, m: Market) {
     r.version !== (m.version || "demo-1")
   )
     throw Error("Incompatible save or price version.");
-  for (const b of r.branches) {
+  if (
+    (r.finished && r.mode !== "Hardcore") ||
+    (r.finished === "Completed" &&
+      (r.clock !== m.dates.length - 1 || r.score == null)) ||
+    (r.finished !== "Completed" && r.score != null) ||
+    (r.score != null && (r.score < 0 || r.score > 100))
+  )
+    throw Error("Invalid result state.");
+  for (const [index, b] of r.branches.entries()) {
+    if (
+      index === 0 ? b.parent !== -1 || b.split !== 0 : !valid(b.parent, index)
+    )
+      throw Error("Invalid timeline ancestry.");
     if (
       !valid(b.split, r.clock + 1) ||
       !Array.isArray(b.changes) ||
@@ -453,7 +503,11 @@ export function validateRun(r: Run, m: Market) {
       typeof b.name !== "string"
     )
       throw Error("Invalid branch");
+    let prior = -1;
     for (const a of b.changes) {
+      if (a.at < prior || (a.flows != null && !Array.isArray(a.flows)))
+        throw Error("Invalid instruction sequence.");
+      prior = a.at;
       if (
         !valid(a.at, r.clock + 1) ||
         (a.order && !numbers(a.order)) ||
@@ -477,12 +531,19 @@ export function validateRun(r: Run, m: Market) {
           ))
       )
         throw Error("Invalid strategy");
+      if (
+        a.plan &&
+        ((a.plan.strategy === "Custom rule") !== !!a.plan.rule ||
+          (a.plan.otherwise && !a.plan.rule))
+      )
+        throw Error("Inconsistent trading rule.");
       if (a.plan?.otherwise) parseRule(a.plan.otherwise, m.symbols);
       if (a.plan?.rule) parseRule(a.plan.rule, m.symbols);
       for (const f of a.flows || [])
         if (
           !iso(f.date) ||
           !iso(f.until) ||
+          f.until < f.date ||
           !Number.isFinite(f.amount) ||
           !order(f.order) ||
           !["Proportional", "Priority", "Manual", "Cash only"].includes(
@@ -526,8 +587,19 @@ export async function restore(r: Run, privateFile?: string) {
     throw Error("Unrecognized save");
   const s = r.source;
   if (
+    (r.key === "personal") !== (r.mode === "Personal") ||
+    (r.key === "personal"
+      ? !s || !["archive", "csv"].includes(s.kind)
+      : s != null && s.kind !== "demo")
+  )
+    throw Error("Invalid replay source.");
+  if (
     s &&
     (!Array.isArray(s.symbols) ||
+      s.symbols.length > 30 ||
+      (s.calendar === "Mixed" &&
+        (!Array.isArray(s.dailySymbols) ||
+          s.dailySymbols.some((k) => !s.symbols.includes(k)))) ||
       s.symbols.some(
         (k) => typeof k !== "string" || !/^[A-Z0-9.^_/-]{1,25}$/.test(k),
       ))
@@ -543,6 +615,14 @@ export async function restore(r: Run, privateFile?: string) {
   else if (r.key !== "personal")
     m = await demo(r.key, r.version?.startsWith("history-"));
   if (!m) throw Error("Missing market data");
+  if (s?.kind === "csv" && s.symbols.join("|") !== m.symbols.join("|"))
+    throw Error("Private file assets do not match the save.");
+  if (r.version !== (m.version || "demo-1"))
+    throw Error(
+      "Missing or changed price version " +
+        r.version.slice(0, 64) +
+        ". Restore the matching data file.",
+    );
   validateRun(r, m);
   return m;
 }

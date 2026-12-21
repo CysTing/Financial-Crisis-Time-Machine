@@ -11,6 +11,8 @@ Select **Sandbox** and **Enter 2008**. Watch the chart, inspector and timeline a
 3. Advance to 30 September. On the historical setting with $100,000 initial funding and 5 bps per side, cash is ahead by $2,989.36. The older synthetic demo gives roughly $5,382. Open the gap for attribution. A different decision date or starting balance changes the result.
 4. Use **Lab** to switch between Parallel Timelines, Market Analysis, Risk Laboratory, Portfolio Anatomy, Investment Performance and Historical Events. The date control also works without pointing at the chart.
 
+**Read any chart.** Choose **Values** in Replay or the Lab and move the observation slider with the arrow keys. Time charts show values, holdings and trades at a close. The correlation matrix steps through assets and the distribution steps through return buckets. On a phone, collapse the inspector to enlarge the chart. Reports separate gross deposits, paid withdrawals, unpaid amounts, investment results and savings interest.
+
 **Compare and rewind.** Open the large dollar gap to review both balances, drawdowns, the first different fill and each contribution to the gap. Select the fill date to inspect it. The dashed drawdown follows the comparison path. A new fork compares with its parent. With three or more paths, use **Compare with** to choose another. The selected pair travels with your save.
 
 Open **Inspect** under the curved timeline to move ahead by a week, month or year. The replay processes each intervening session and pauses if a withdrawal needs manual funding. Select an earlier date in Sandbox or Personal mode and choose **Rewind into a new run** to continue from there with a copy of the active path. Future decisions are left in the original run. A simple fork at a past close instead recalculates through the current date.
@@ -42,6 +44,10 @@ The release manifest lists the build commit, input hashes, session counts and th
 
 The catalogue is **incomplete**. There is no verified point-in-time S&P 500 or Nasdaq membership history, complete delisting database, universal US exchange feed or comprehensive sector mapping. Missing observations stop the replay setup. Personal public US replays chain recorded split ratios forward and use price returns only. No inferred delisting payouts or symbol changes. Check the underlying series before comparing periods that include corporate actions. Use a permitted private CSV to fill gaps. A bond yield alone is insufficient to model investment returns.
 
+**Search and identity.** [Instrument records](public/instruments.json) contain 190 archive IDs. 112 have single-listing name links from the [pinned securities-js archive](https://github.com/securities-js/market-data/tree/f6a731c6b08b6271fa36874d54fa2898e7b1efca), extracted under CC BY 4.0. Name and venue are hints. Some archive listing dates are later than the first quote. No ticker histories are joined automatically. **Earlier histories** shows usable series ending before 2025. **Bonds** includes total bond and long-term investment-grade fund series. Treasury maturity ETFs, LQD, HYG, gold-backed GLD and commodity fund DBC have CSV shortcuts only. A daily benchmark, a fund and a yield represent different exposures.
+
+**Transfer size.** The release manifest includes each stock file's gzip size, hash, bundled row count, split count and additional years requested at a fixed revision. Example gzip sizes in bytes are 134,888 for MSFT, 71,979 for inactive YHOO and 61,247 for BTC. The BND fund file is only 117 bytes compressed because its daily prices come from the pinned external archive. No live quote requests or scheduled refreshes are used.
+
 ### Private histories and portability
 
 Use **Personal simulator → Private CSV → Download template**. Use **Map CSV columns** for nonstandard headers. Choose US, daily or per-symbol calendars and select Close or Adj Close. Non-USD imports use a user-provided constant conversion rate. For historical FX changes, convert each row before importing. Import 1–30 symbols. Keep dates unique and increasing within each symbol and include all required sessions. Select **Use shared history** for the longest shared period without missing sessions. The upload stays in browser memory and local IndexedDB. Browser data can be cleared or evicted.
@@ -55,6 +61,8 @@ Date,Symbol,Open,High,Low,Close,Volume
 
 Only Date, Symbol and the selected price field are needed. For candles provide all three of Open, High and Low alongside Close. Volume is optional. Use distinct IDs for reused tickers. A final Settlement column may specify a confirmed cash payout per unit including zero on the last quoted date. Supply a positive price on that date. Adjusted data should already reflect the events intended for simulation.
 
+The optional **SecurityID** column identifies one security throughout a rename. Keep the ID stable and enter the dated ticker in Symbol. Assign a different ID when a ticker is reused. Optional Exchange, Sector and Membership fields describe the observation on each row. The price preview and **Values → Holdings and instrument details** show the dated labels. Portfolio Anatomy groups private positions by their dated Sector. Missing classifications remain unknown. The save fingerprint includes these fields when present.
+
 **Report → Download save** exports a version 2 JSON decision record. The trade journal and performance CSV are separate exports. On the other device choose **Saved runs**, select the JSON and, for a private import, the matching original CSV. Restore creates a fresh slot. Price version mismatches are rejected. Keep the original data and save together. For complete removal of cached histories clear site data after backing up any runs you want to keep.
 
 ## Build, test and publish
@@ -67,13 +75,14 @@ pnpm test
 pnpm build
 pnpm exec playwright install chromium
 pnpm test:browser
+node tests/reveal.mjs
 pnpm dev
 ```
 
-The browser test uses a local production preview with the repository base path. Set SITE_URL to exercise a deployed site, BROWSER to firefox or webkit after installing that engine, or CHANNEL to msedge for installed Edge. Unit tests compare each of 1,008 synthetic closing balances per strategy with the Python fixture and exercise fills, rules, fees, holidays, settlements and withdrawals.
+The browser test uses a local production preview with the repository base path. Set SITE_URL to exercise a deployed site, BROWSER to firefox or webkit after installing that engine, or CHANNEL to msedge for installed Edge. Unit tests compare 1,008 synthetic closing balances per strategy and 582 fills across six strategies with the Python fixture and exercise fills, rules, fees, holidays, settlements and withdrawals.
 
 [Pages CI](../.github/workflows/pages.yml) builds and tests changes to web on pull requests. A main push affecting web or the workflow publishes only the tested dist directory. The original Python application remains independently deployable. To roll back, restore web and the Pages workflow from the last verified release commit together on a new branch, rerun checks and merge to main. Confirm coverage.json reports the new commit, then repeat the first fork and save transfer on the public URL.
 
-The public stock snapshot is fixed. To reproduce it from the repository root run `python web/tools/coverage.py --cache PATH` and `python web/tools/campaigns.py`. Use an empty cache outside the repository. Regeneration reads the pinned revisions. No data download runs during a normal build. Other data refreshes are manual. From the repository root, tools under web/tools regenerate fixtures, archive files and monthly benchmarks. Run fixtures.py in the existing Python project environment. Review provider permissions, gaps, timestamps and checksums before accepting refreshes. Bump the demo identifier on changes to scenarios. Retain the last verified release when a feed fails. Never publish user CSVs, saves, provider keys or private caches.
+The public stock snapshot is fixed. To reproduce it from the repository root run `python web/tools/coverage.py --cache PATH` then `python web/tools/instruments.py --cache PATH` and `python web/tools/campaigns.py`. Rebuild the synthetic trade ledger separately with `python web/tools/parity.py`. Use an empty cache outside the repository. Regeneration reads the pinned revisions. No data download runs during a normal build. Other data refreshes are manual. From the repository root, tools under web/tools regenerate fixtures, archive files and monthly benchmarks. Run fixtures.py in the existing Python project environment. Review provider permissions, gaps, timestamps and checksums before accepting refreshes. Bump the demo identifier on changes to scenarios. Retain the last verified release when a feed fails. Never publish user CSVs, saves, provider keys or private caches.
 
 Cinzel, Orbitron and Exo 2 are served locally. See [bundled notices](public/licenses/) and the [GSAP license](https://gsap.com/standard-license/).

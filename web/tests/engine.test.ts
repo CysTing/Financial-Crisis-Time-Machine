@@ -14,7 +14,8 @@ import { formula, parseRule } from "../src/rules.ts";
 const load = (s: string) =>
   JSON.parse(readFileSync(new URL(s, import.meta.url), "utf8"));
 const m: Market = load("../public/gfc.json"),
-  expected = load("reference.json");
+  expected = load("reference.json"),
+  ledger = load("ledger.json");
 const run = makeRun(m, "Sandbox", "gfc", "2008", m.dates.length - 1, 1e5, 5);
 for (const strategy of strategies)
   test("matches Python · " + strategy, () => {
@@ -26,6 +27,21 @@ for (const strategy of strategies)
       weights: [1, 0, 0, 0, 0, 0, 0],
     };
     const data = calculate(m, edit(run, { at: 0, plan })).results[0];
+    const actual = data.fills
+      .map((f) => [f.signal, f.date, f.asset, f.amount, f.fee])
+      .sort();
+    assert.equal(actual.length, ledger[strategy].length);
+    actual.forEach((fill, i) => {
+      const reference = ledger[strategy][i];
+      assert.deepEqual(fill.slice(0, 3), reference.slice(0, 3));
+      for (const j of [3, 4])
+        assert.ok(
+          Math.abs(+fill[j] - reference[j]) < 0.00001,
+          strategy + " fill " + i,
+        );
+    });
+    assert.equal(data.points.at(-1)?.pending, "");
+    assert.match(data.points.at(-1)!.notice, /cancelled/);
     data.points.forEach((p, i) =>
       assert.ok(
         Math.abs(p.value - expected[strategy][i]) < 0.0001,

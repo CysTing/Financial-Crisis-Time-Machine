@@ -26,6 +26,9 @@ export function Brand({ onClick }: { onClick: () => void }) {
   );
 }
 export function Audio() {
+  const [supported, setSupported] = useState(
+    typeof AudioContext !== "undefined",
+  );
   const [on, enable] = useState(false),
     [open, show] = useState(false);
   const [vol, V] = useState<[number, number]>(() => {
@@ -53,17 +56,26 @@ export function Audio() {
   return (
     <div className="audio">
       <button
-        aria-label={on ? "Sound off" : "Sound on"}
+        disabled={!supported}
+        title={
+          supported ? undefined : "Web Audio is unavailable in this browser"
+        }
+        aria-label={
+          !supported ? "Sound unavailable" : on ? "Sound off" : "Sound on"
+        }
         aria-pressed={on}
         onClick={() => {
-          sound(!on);
+          if (!sound(!on)) {
+            setSupported(false);
+            return;
+          }
           levels(...vol);
           tone("lock");
           enable(!on);
         }}
       >
         {on ? <Volume2 /> : <VolumeX />}
-        <span>Sound {on ? "on" : "off"}</span>
+        <span>{!supported ? "No audio" : on ? "Sound on" : "Sound off"}</span>
       </button>
       {on && (
         <button aria-label="Sound settings" onClick={() => show(!open)}>

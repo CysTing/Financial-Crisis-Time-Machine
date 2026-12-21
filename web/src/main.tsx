@@ -6,6 +6,7 @@ import { Audio, Brand, Dial, DateFace } from "./Dial.tsx";
 import Atmosphere from "./Atmosphere.tsx";
 import { blend, tone } from "./sound.ts";
 import { Panel, Personal, Library } from "./Setup.tsx";
+import { Readout } from "./Readout.tsx";
 import { Comparison } from "./ComparisonPanel.tsx";
 import { advanceBy, comparisonIndex, replayCopy } from "./comparison.ts";
 import { Editor } from "./Edit.tsx";
@@ -71,12 +72,26 @@ function App() {
         return;
       }
       const run = { ...r, clock: data.end };
+      if (r.finished === "Completed" && r.score != null) {
+        const calculated = score(
+          data.results[0].points,
+          data.benchmark.points,
+        ).score;
+        if (Math.abs(calculated - r.score) > 1e-7) {
+          E("Saved score does not match the replay.");
+          setSession(undefined);
+          return;
+        }
+      }
       C({ m, r: run, results: data.results, benchmark: data.benchmark });
       saveQueue = saveQueue
         .then(() => storeRun(run, m))
-        .catch(() =>
-          E("Autosave unavailable. Open Report and download a portable save."),
-        );
+        .catch(() => {
+          if (id === seq.current)
+            E(
+              "Autosave unavailable. Open Report and download a portable save.",
+            );
+        });
     };
     w.postMessage({ id, r, m: loaded.current === m ? undefined : m });
     loaded.current = m;
@@ -147,6 +162,7 @@ function Terminal({
     [selected, A] = useState(r.clock),
     at = Math.min(selected, r.clock),
     [duration, U] = useState(m.monthly ? "1Y" : "1M"),
+    [folded, fold] = useState(false),
     [paused, Q] = useState(false);
   const host = useRef<HTMLElement>(null),
     tl = useRef<gsap.core.Timeline | null>(null);
@@ -181,10 +197,22 @@ function Terminal({
     at: Math.min(at, clock),
     select: (i: number) => {
       P(false);
-      A(clamp(i, 0, clock));
+      const next = clamp(i, 0, clock);
+      A(next);
+      if (next < range[0] || next > range[1]) {
+        const width = range[1] - range[0];
+        const lo = clamp(
+          next - Math.floor(width / 2),
+          0,
+          Math.max(0, clock - width),
+        );
+        Z([lo, Math.min(clock, lo + width)]);
+      }
       tone();
     },
     zoom: (z: [number, number]) => {
+      P(false);
+      A(clamp(at, z[0], z[1]));
       U("");
       Z(z);
     },
@@ -300,7 +328,7 @@ function Terminal({
     if (trade?.date === m.dates[clock] && !intro) tone("fill");
   }, [clock, trade?.date]);
   useEffect(() => {
-    if (done || wait !== -1) {
+    if (done || locked || wait !== -1) {
       P(false);
       return;
     }
@@ -347,7 +375,7 @@ function Terminal({
   return (
     <main ref={host} className={"terminal " + (intro ? "entering" : "")}>
       <Atmosphere cursor={0.82} water={0.11} />
-      <header className="bar">
+      <header inert={intro} className="bar">
         <Brand onClick={home} />
         <nav className="nav">
           {["Replay", "Lab", "Report"].map((v, i) => (
@@ -368,7 +396,7 @@ function Terminal({
           <span> /　{m.label}</span>
         </div>
       </header>
-      <div className="desk">
+      <div inert={intro} className="desk">
         <section className="chartPanel">
           <div className="chartHead">
             <button
@@ -377,6 +405,15 @@ function Terminal({
             >
               {mode ? modes[mode] : "Portfolio value"} ﹀
             </button>
+            {mode === 0 && (
+              <button
+                className="inspectValues"
+                aria-label="Read comparison values"
+                onClick={() => open("Close details")}
+              >
+                Values
+              </button>
+            )}
             <div className="ranges">
               {(m.monthly
                 ? ["1Y", "5Y", "10Y", "All"]
@@ -400,7 +437,17 @@ function Terminal({
             </Suspense>
           )}
         </section>
-        <aside className="inspector">
+        <aside className={"inspector" + (folded ? " folded" : "")}>
+          <button
+            className="sheetHandle"
+            aria-expanded={!folded}
+            onClick={() => {
+              P(false);
+              fold(!folded);
+            }}
+          >
+            {folded ? "Show" : "Hide"} trade inspector · {dateText(m.dates[at])}
+          </button>
           <DateFace
             day={m.dates[Math.min(at, clock)]}
             click={() => open("Inspect date")}
@@ -411,7 +458,7 @@ function Terminal({
             onClick={() => open("Decision attribution")}
           >
             <strong>
-              {gap > 0 ? "+" : ""}
+              {gap > 0.005 ? "+" : ""}
               {money(gap)}
             </strong>
             <span className="cap">
@@ -566,7 +613,7 @@ function Terminal({
           </div>
         </aside>
       </div>
-      <section className="playback">
+      <section inert={intro} className="playback">
         <Arc {...view} />
         <div className="playControls">
           <button
@@ -657,7 +704,10 @@ function Terminal({
           initial={tab}
         />
       )}
-      {modal && !editor && (
+      {modal === "Close details" && (
+        <Readout {...view} title={modal} close={close} />
+      )}
+      {modal && modal !== "Close details" && !editor && (
         <Panel title={modal} close={close}>
           {modal === "Analysis lab" &&
             modes.map((v, i) => (
@@ -814,6 +864,41 @@ function Terminal({
                 Return {pct(summary.ret)}　 Drawdown {pct(summary.dd)}　 Sharpe{" "}
                 {isFinite(summary.sharpe) ? summary.sharpe.toFixed(2) : "—"}
               </p>
+              <details>
+                <summary>Cash and return breakdown</summary>
+                <div className="balanceList">
+                  {(
+                    [
+                      ["Initial funding", r.capital],
+                      ["Deposits", last.deposits],
+                      ["Withdrawals paid", -last.withdrawals],
+                      ["Net contributions", last.net],
+                      ["Invested", total(last.held)],
+                      ["Available cash", last.cash],
+                      ["Unpaid requests", last.owed],
+                      ["Savings interest", last.interest],
+                      ["Distributions", last.distributions],
+                      ["Realized gain", last.realized],
+                      ["Open gain", last.open],
+                      ["Fees paid", last.fees],
+                      [
+                        "Versus benchmark",
+                        last.value - benchmark.points[clock].value,
+                      ],
+                    ] as [string, number][]
+                  ).map(([label, value]) => (
+                    <div key={label}>
+                      <span>{label}</span>
+                      <b>{money(value, 2)}</b>
+                    </div>
+                  ))}
+                </div>
+                <small>
+                  Gains already include fees. The benchmark starts with initial
+                  capital and has no scheduled cash flows. Compare compounded
+                  returns when cash flows differ.
+                </small>
+              </details>
               <p>
                 Benchmark · {m.symbols[0]} buy and hold　/　Rate {r.rate}% on
                 idle cash　/　{r.bps} bps per side
@@ -908,7 +993,7 @@ function Terminal({
                     saveAs(
                       "performance-" + m.dates[clock] + ".csv",
                       [
-                        "Date,Value,Cash,NetDeposits,Profit,Realized,Open,Fees,Interest,Distributions,PerformanceReturn,Drawdown,Flow,Unpaid",
+                        "Date,Value,Cash,NetDeposits,Profit,Realized,Open,Fees,Interest,Distributions,PerformanceReturn,Drawdown,Flow,Unpaid,DepositsToDate,WithdrawalsToDate",
                         ...path.points.map((v, i) =>
                           [
                             m.dates[i],
@@ -925,6 +1010,8 @@ function Terminal({
                             v.draw,
                             v.flow,
                             v.owed,
+                            v.deposits,
+                            v.withdrawals,
                           ].join(","),
                         ),
                       ].join("\n"),
@@ -973,7 +1060,7 @@ function Terminal({
                   </>
                 )}
                 {m.monthly &&
-                  "Monthly averages from DataHub / World Bank / US EIA. Hypothetical benchmark units."}{" "}
+                  "Monthly averages from DataHub, US EIA and AlyawmGold. Hypothetical benchmark units."}{" "}
                 {m.label.includes("Archive") &&
                   "USD price history via securities-js (CC BY 4.0) and Coin Metrics (CC BY-NC 4.0). No dividends added."}
               </small>

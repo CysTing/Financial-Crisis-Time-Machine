@@ -1,4 +1,5 @@
 import { useRef, useMemo, useState, useEffect, type ReactNode } from "react";
+import { PricePreview } from "./PricePreview.tsx";
 import { Universe } from "./Universe.tsx";
 import {
   type Span,
@@ -43,6 +44,7 @@ export function Panel({
   children: ReactNode;
 }) {
   const dialog = useRef<HTMLDivElement>(null);
+  const opener = useRef(document.activeElement);
   useEffect(() => {
     const siblings: HTMLElement[] = [];
     let parent: HTMLElement | null = dialog.current;
@@ -53,7 +55,12 @@ export function Panel({
     }
     const previous = siblings.map((el) => el.inert);
     siblings.forEach((el) => (el.inert = true));
-    return () => siblings.forEach((el, i) => (el.inert = previous[i]));
+    return () => {
+      siblings.forEach((el, i) => (el.inert = previous[i]));
+      const button = opener.current;
+      if (button instanceof HTMLElement && button.isConnected)
+        button.focus({ preventScroll: true });
+    };
   }, []);
   useEffect(() => {
     const escape = (e: KeyboardEvent) => {
@@ -167,6 +174,7 @@ export function Personal({ start, close }: Props) {
     [adjusted, D] = useState(false),
     [currency, setCurrency] = useState("USD"),
     [fx, setFX] = useState(1),
+    [checked, setChecked] = useState<Market>(),
     [review, setReview] = useState<string>(""),
     [err, E] = useState(""),
     [busy, U] = useState(false),
@@ -203,8 +211,11 @@ export function Personal({ start, close }: Props) {
   );
   const ranges = checks.map((c) => c.spans);
   const [sharedFrom, sharedTo] = sharedWindow(ranges);
+  const revision = useRef(0);
   const names = privateData ? Object.keys(rows || {}) : syms;
   useEffect(() => {
+    revision.current++;
+    setChecked(undefined);
     setReview("");
     E("");
   }, [
@@ -220,7 +231,14 @@ export function Personal({ start, close }: Props) {
     dailySymbols,
     calendar,
   ]);
+  useEffect(
+    () => () => {
+      revision.current++;
+    },
+    [],
+  );
   async function launch(preview = false) {
+    const attempt = revision.current;
     U(true);
     E("");
     try {
@@ -238,11 +256,13 @@ export function Personal({ start, close }: Props) {
         usdPerUnit: privateData && currency !== "USD" ? fx : 1,
         columns: privateData ? columns : undefined,
       };
-      const m = await loadMarket(source, rows);
+      const m = checked ?? (await loadMarket(source, rows));
+      if (attempt !== revision.current) return;
       if (preview) {
+        setChecked(m);
         setReview(
           m.symbols.length +
-            " assets · " +
+            (m.symbols.length === 1 ? " asset · " : " assets · ") +
             m.dates.length.toLocaleString() +
             " closes · " +
             m.dates[0] +
@@ -282,7 +302,7 @@ export function Personal({ start, close }: Props) {
       ];
       start(r, m);
     } catch (e) {
-      E(String(e));
+      if (attempt === revision.current) E(String(e));
     } finally {
       U(false);
     }
@@ -408,7 +428,9 @@ export function Personal({ start, close }: Props) {
             and Volume with Close. A final Settlement value specifies a
             confirmed cash payout per unit at delisting. Include each trading
             session. Data before 1970 is excluded. Private files stay on this
-            device.
+            device. For ticker changes, repeat a stable SecurityID alongside the
+            dated Symbol. Use separate IDs when a ticker is reused. Optional
+            Sector, Membership and Exchange apply only to each supplied date.
           </small>
           {csv && (
             <details>
@@ -679,6 +701,7 @@ export function Personal({ start, close }: Props) {
         Verify selected dates
       </button>
       {review && <p role="status">{review}</p>}
+      {checked && <PricePreview key={checked.version} m={checked} />}
       {err && (
         <p className="error" role="alert">
           {err}

@@ -2,6 +2,36 @@ import { useEffect, useState } from "react";
 import { type Span, intersect, sharedWindow } from "./marketMath.ts";
 import Papa from "papaparse";
 import { json, archives, commodities, cryptoSymbols } from "./data.ts";
+type Identity = {
+  id: string;
+  name?: string;
+  issuer?: string;
+  security?: string;
+  exchange?: string;
+  start?: string;
+  end?: string;
+  splits: number;
+};
+const templates: Record<string, string> = {
+  SHY: "Short Treasury ETF · 1–3 years",
+  IEF: "Intermediate Treasury ETF · 7–10 years",
+  TLT: "Long Treasury ETF · 20+ years",
+  LQD: "Investment grade corporate bond ETF",
+  HYG: "High yield corporate bond ETF",
+  GLD: "Gold-backed exchange-traded shares",
+  DBC: "Commodity futures fund",
+};
+const bondSymbols = [
+  "VBTLX",
+  "VBMFX",
+  "BND",
+  "VWESX",
+  "SHY",
+  "IEF",
+  "TLT",
+  "LQD",
+  "HYG",
+];
 type Entry = [string, string, string, string];
 type Audit = {
   checked: string;
@@ -34,10 +64,14 @@ export function Universe({
   const [query, Q] = useState(""),
     [group, G] = useState("All"),
     [manifest, M] = useState<Manifest>(),
+    [identity, identify] = useState<Record<string, Identity>>({}),
     [sp, S] = useState<Record<string, Entry>>({}),
     [nas, N] = useState<Record<string, string>>({}),
     [error, E] = useState("");
   useEffect(() => {
+    json<Record<string, Identity>>("instruments.json")
+      .then(identify)
+      .catch(() => identify({}));
     Promise.all([
       json<Manifest>("coverage.json"),
       json<{ entries: Record<string, Entry> }>("sp500.json"),
@@ -84,26 +118,41 @@ export function Universe({
           : a?.nasdaqArchive || []
         : group === "2025 verified"
           ? Object.keys(archives).filter(matched)
-          : group === "Crypto"
-            ? cryptoSymbols
-            : group === "Commodities"
-              ? commodities
-              : group === "All" && query
-                ? [
-                    ...new Set([
-                      ...base,
-                      ...Object.keys(sp),
-                      ...Object.keys(nas),
-                    ]),
-                  ]
-                : base;
+          : group === "Bonds"
+            ? bondSymbols
+            : group === "Earlier histories"
+              ? Object.keys(archives).filter(
+                  (k) => archives[k] < "2025-01-01" && a?.windows[k]?.length,
+                )
+              : group === "Crypto"
+                ? cryptoSymbols
+                : group === "Commodities"
+                  ? [...commodities, "GLD", "DBC"]
+                  : group === "All" && query
+                    ? [
+                        ...new Set([
+                          ...base,
+                          ...Object.keys(templates),
+                          ...Object.keys(sp),
+                          ...Object.keys(nas),
+                        ]),
+                      ]
+                    : base;
   const find = query.trim().toUpperCase();
   const options = src
     .filter(
       (k) =>
         !selected.includes(k) &&
         (!find ||
-          [k, sp[k]?.[0], nas[k], sp[k]?.[1]]
+          [
+            k,
+            sp[k]?.[0],
+            nas[k],
+            sp[k]?.[1],
+            identity[k]?.name,
+            identity[k]?.issuer,
+            templates[k],
+          ]
             .filter(Boolean)
             .join(" ")
             .toUpperCase()
@@ -135,6 +184,8 @@ export function Universe({
           "S&P 500",
           "Nasdaq",
           "2025 verified",
+          "Earlier histories",
+          "Bonds",
           "Crypto",
           "Commodities",
         ].map((v) => (
@@ -172,6 +223,19 @@ export function Universe({
           <button onClick={() => choose([])}>Clear all</button>
         )}
       </div>
+      {group === "Bonds" && (
+        <small>
+          Prices per fund share. Public runs exclude income payments. Import
+          adjusted closing prices to include reinvested distributions. Treasury
+          yields are not prices.
+        </small>
+      )}
+      {group === "Earlier histories" && (
+        <small>
+          Coverage ended before 2025. Last price alone does not prove a
+          delisting or a cash payout.
+        </small>
+      )}
       <div className="symbols">
         {options.slice(0, 75).map((k) => {
           const nonStock = cryptoSymbols.includes(k) || commodities.includes(k);
@@ -185,7 +249,9 @@ export function Universe({
                 ? cryptoSymbols.includes(k)
                   ? "Crypto"
                   : "Commodity"
-                : sp[k]?.[0] || nas[k];
+                : directoryGroup
+                  ? sp[k]?.[0] || nas[k]
+                  : templates[k] || identity[k]?.name || sp[k]?.[0] || nas[k];
           return (
             <button
               key={k}
@@ -226,6 +292,36 @@ export function Universe({
             histories.
           </p>
         ))}
+      {selected.some((k) => identity[k]) && (
+        <details>
+          <summary>Instrument records · USD · US sessions</summary>
+          {selected.map((k) => {
+            const item = identity[k];
+            if (!item) return null;
+            return (
+              <p key={k}>
+                <b>{k}</b> · {item.name || "Issuer uncertain"} ·{" "}
+                {item.exchange || "Venue unconfirmed"}
+                <br />
+                {item.id} · {item.issuer || "No unique issuer link"}{" "}
+                {item.security} · {item.splits} recorded splits
+                {item.start && (
+                  <>
+                    <br />
+                    Listing record starts {item.start}
+                  </>
+                )}
+                {item.end && <> · ends {item.end}</>}
+              </p>
+            );
+          })}
+          <small>
+            Directory records can differ from historical issuers. Listing record
+            dates are not necessarily IPO dates. No automatic ticker joins.
+            Index membership at past dates is unknown unless supplied privately.
+          </small>
+        </details>
+      )}
       {selected.some((k) => a?.windows[k]?.length) && (
         <details>
           <summary>Verified trading windows</summary>

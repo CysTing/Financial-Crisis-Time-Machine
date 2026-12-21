@@ -1,4 +1,5 @@
 import { readFile, writeFile } from "node:fs/promises";
+import { gzipSync } from "node:zlib";
 import { createHash } from "node:crypto";
 const files = {};
 for (const key of [
@@ -66,6 +67,40 @@ for (const key of [
     symbols: data.symbols,
   };
 }
+const audit = JSON.parse(await readFile("public/audit.json", "utf8"));
+const instruments = JSON.parse(
+  await readFile("public/instruments.json", "utf8"),
+);
+const stockFiles = {};
+for (const symbol of Object.keys(audit.windows)) {
+  const bytes = await readFile("public/stocks/" + symbol + ".json");
+  const { quotes, remote, splits } = JSON.parse(bytes);
+  if (
+    !instruments[symbol] ||
+    quotes.some(([date]) => date > audit.cutoff) ||
+    remote.some((year) => year > audit.year) ||
+    splits.some((s) => s.date > audit.cutoff)
+  )
+    throw Error("Invalid snapshot: " + symbol);
+  stockFiles[symbol] = {
+    id: instruments[symbol].id,
+    bytes: bytes.length,
+    gzipBytes: gzipSync(bytes).length,
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+    bundledRows: quotes.length,
+    remote,
+    splitCount: splits.length,
+  };
+}
+for (const key of ["instruments", "sp500", "audit"]) {
+  const bytes = await readFile("public/" + key + ".json");
+  files[key] = {
+    kind: "directory",
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+    bytes: bytes.length,
+  };
+}
+files.BTC.gzipBytes = gzipSync(await readFile("public/BTC.json")).length;
 await writeFile(
   process.argv.includes("--dev")
     ? "public/coverage.json"
@@ -74,7 +109,8 @@ await writeFile(
     {
       format: 2,
       demo: "demo-1",
-      audit: JSON.parse(await readFile("public/audit.json", "utf8")),
+      audit,
+      stockFiles,
       commit: process.env.GITHUB_SHA ?? "local",
       files,
     },

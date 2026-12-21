@@ -8,12 +8,14 @@ import {
 } from "echarts/charts";
 import {
   TooltipComponent,
+  MarkLineComponent,
   GridComponent,
   LegendComponent,
   VisualMapComponent,
 } from "echarts/components";
 import { CanvasRenderer } from "echarts/renderers";
 import type { View } from "./Charts.tsx";
+import { Readout, type ReadTable } from "./Readout.tsx";
 import { colors } from "./Charts.tsx";
 import { avg, sd, total, score, money, pct, dateText } from "./model.ts";
 import { publicationSession } from "./marketMath.ts";
@@ -25,6 +27,7 @@ charts.use([
   CandlestickChart,
   HeatmapChart,
   TooltipComponent,
+  MarkLineComponent,
   GridComponent,
   LegendComponent,
   VisualMapComponent,
@@ -44,6 +47,7 @@ const ema = (p: number[], n: number) => {
 };
 const returns = (a: number[]) => a.slice(1).map((v, i) => v / a[i] - 1);
 function corr(a: number[], b: number[]) {
+  if (a.length < 2 || b.length !== a.length) return null;
   const x = avg(a),
     y = avg(b),
     den = sd(a) * sd(b) * (a.length - 1);
@@ -65,15 +69,18 @@ const menus = [
   ["Compounding", "Cash flows", "Realized / open", "Return", "Costs"],
   ["Announcements"],
 ];
-export default function Lab({
-  mode,
-  m,
-  r,
-  at,
-  select,
-  range: [lo, hi],
-  results,
-}: View & { mode: number }) {
+export default function Lab(view: View & { mode: number }) {
+  const {
+    mode,
+    m,
+    r,
+    at,
+    select,
+    range: [lo, hi],
+    results,
+  } = view;
+  const [reading, read] = useState(false),
+    table = useRef<ReadTable | null>(null);
   const [kind, K] = useState(0),
     [j, J] = useState(0),
     ref = useRef<HTMLDivElement>(null);
@@ -287,6 +294,8 @@ export default function Lab({
         SPY: "Broad equity",
         QQQ: "Broad equity",
         AGG: "Bonds",
+        VBMFX: "Bonds",
+        VWESX: "Bonds",
         BND: "Bonds",
         IEF: "Bonds",
         TLT: "Bonds",
@@ -314,16 +323,22 @@ export default function Lab({
         ADA: "Crypto",
         LTC: "Crypto",
       };
-      const names = m.symbols.map((s) =>
-        kind === 1 ? sectors[s] || "Unclassified" : s,
-      );
-      names.push("USD");
-      Array.from(new Set(names)).forEach((name, i) =>
+      const tags = points.map((_, k) => [
+        ...m.symbols.map((s) =>
+          kind !== 1
+            ? s
+            : (r.source?.kind === "csv"
+                ? m.identities?.[s]?.[lo + k]?.sector
+                : sectors[s]) || "Unclassified",
+        ),
+        "USD cash",
+      ]);
+      Array.from(new Set(tags.flat())).forEach((name, i) =>
         line(
           name,
-          points.map((p) =>
+          points.map((p, t) =>
             total(
-              names.map((s, k) =>
+              tags[t].map((s, k) =>
                 s !== name
                   ? 0
                   : kind === 2
@@ -389,6 +404,43 @@ export default function Lab({
       axisLabel: { color: "#a4becb", hideOverlap: true },
       splitLine: { lineStyle: { color: "#24343e" } },
     };
+    const valueText = (v: unknown) =>
+      typeof v === "number" && Number.isFinite(v)
+        ? v.toLocaleString("en-US", { maximumFractionDigits: 6 })
+        : "Unavailable";
+    table.current = {
+      time: !heat && !histogram,
+      headings: heat ? m.symbols : categories,
+      values: (i: number) => {
+        if (heat)
+          return m.symbols.map((name, j) => [
+            name,
+            String(
+              (lines[0].data as string[][])[i * m.symbols.length + j][2],
+            ).replace(/^-$/, "Unavailable"),
+          ]);
+        return lines.map((series) => {
+          const value = (series.data as unknown[])[i];
+          return [
+            String(series.name),
+            Array.isArray(value)
+              ? ["Open", "Close", "Low", "High"]
+                  .map((label, k) => label + " " + valueText(value[k]))
+                  .join(" · ")
+              : valueText(value),
+          ];
+        });
+      },
+    };
+    if (!heat && !histogram && lines[0] && at >= lo && at <= hi)
+      lines[0].markLine = {
+        symbol: "none",
+        silent: true,
+        animation: false,
+        lineStyle: { color: "#ffe54e", opacity: 0.8, width: 1, type: "dashed" },
+        label: { show: false },
+        data: [{ xAxis: at - lo }],
+      };
     plot.setOption({
       animation: !matchMedia("(prefers-reduced-motion: reduce)").matches,
       animationDuration: 380,
@@ -424,6 +476,8 @@ export default function Lab({
     });
     if (!heat && !histogram)
       plot.getZr().on("click", (e) => {
+        if (!plot.containPixel({ gridIndex: 0 }, [e.offsetX, e.offsetY]))
+          return;
         const [i] = plot.convertFromPixel({ gridIndex: 0 }, [
           e.offsetX,
           e.offsetY,
@@ -468,7 +522,24 @@ export default function Lab({
     );
   return (
     <div className="lab">
+      {reading && table.current && (
+        <Readout
+          {...view}
+          table={table.current}
+          title={choice + " · values"}
+          close={() => read(false)}
+        />
+      )}
       <div className="row">
+        <button
+          className="action gold"
+          onClick={() => {
+            view.select(at);
+            read(true);
+          }}
+        >
+          Values
+        </button>
         {mode === 1 && (
           <select
             aria-label="Instrument"
@@ -487,7 +558,10 @@ export default function Lab({
             key={name}
             className="action"
             aria-pressed={kind === i}
-            onClick={() => K(i)}
+            onClick={() => {
+              view.select(at);
+              K(i);
+            }}
           >
             {name}
           </button>

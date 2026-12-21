@@ -446,7 +446,7 @@ body:has(.terminal) .audio {
   }
   .source {
     font-size: 8px;
-    margin-right: 9vw;
+    margin-right: calc(58px + 4vw);
   }
   .source b {
     padding: 4px 5px;
@@ -484,6 +484,9 @@ body:has(.terminal) .audio {
   }
   .plots text[text-anchor="end"] {
     transform-origin: right;
+  }
+  .plots text.axisValue {
+    transform: scale(1.03, 0.86);
   }
   .plots text.chartTitle {
     transform-origin: left;
@@ -694,10 +697,179 @@ body:has(.terminal) .audio {
   cursor: pointer;
   color: #d6e7f2;
 }
+@media (max-width: 380px) {
+  .bar {
+    padding: 0 8px;
+    gap: 5px;
+  }
+  .bar .brand img {
+    width: 30px;
+  }
+  .bar .nav {
+    gap: 2px;
+    font-size: 9px;
+  }
+  .bar .nav button {
+    letter-spacing: 0.02em;
+    padding-inline: 2px;
+  }
+  .source {
+    margin-right: 64px;
+    letter-spacing: 0.05em;
+  }
+  .source b {
+    padding-inline: 4px;
+  }
+}
 @media (max-width: 520px) {
   .ledger > div,
   .holdings {
     grid-template-columns: 1fr 1fr 1.1fr;
     gap: 6px;
+  }
+}
+.pricePreview {
+  padding: 14px 16px;
+  background: linear-gradient(145deg, #0c202a, #061015);
+  border: 1px solid #37535e;
+}
+.pricePreview svg,
+.pricePreview input,
+.balanceList {
+  display: block;
+  width: 100%;
+}
+.pricePreview input {
+  padding: 0;
+}
+.pricePreview strong {
+  font: 500 24px Cinzel;
+  color: #e4f7ff;
+}
+.pricePreview small {
+  color: #b2d2dd;
+}
+.balanceList > div {
+  display: flex;
+  align-items: baseline;
+  gap: 1em;
+  justify-content: space-between;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
+.balanceList b {
+  text-align: right;
+  font-weight: 500;
+  color: #b6e5e6;
+}
+.balanceList > div > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.inspectValues,
+.sheetHandle {
+  font: 600 11px var(--ui);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: #87e1dc;
+  padding: 6px;
+}
+.sheetHandle {
+  display: none;
+}
+.lab .panel {
+  line-height: 1.4;
+}
+@media (max-width: 760px) {
+  .inspectValues {
+    font-size: 9px;
+    padding: 4px 0;
+  }
+  .chartHead {
+    row-gap: 1px;
+  }
+  .sheetHandle {
+    display: block;
+    grid-column: 1/-1;
+    padding: 8px 0;
+    position: relative;
+    font-size: 9px;
+    letter-spacing: 0.15em;
+  }
+  .sheetHandle:before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: calc(50% - 18px);
+    height: 2px;
+    width: 36px;
+    background: #8eb9c4;
+    border-radius: 2px;
+  }
+  .terminal:not(.entering) .inspector.folded > :not(.sheetHandle) {
+    display: none;
+  }
+  .terminal {
+    height: 100svh;
+    min-height: 700px;
+    display: grid;
+    grid-template-rows: 66px minmax(0, 1fr) clamp(120px, 16svh, 156px);
+  }
+  .terminal .desk {
+    min-height: 0;
+  }
+  .terminal .chartPanel {
+    height: auto;
+    min-height: 0;
+    flex: 1 1 0;
+  }
+  .terminal .inspector {
+    background: linear-gradient(165deg, #0a1a23de, #01070bc7);
+    border-radius: 14px 14px 0 0;
+    border-left: 0;
+    padding-top: 6px;
+    max-height: min(340px, calc(100% - 260px));
+    overflow-y: auto;
+    flex-shrink: 0;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .terminal .playback {
+    height: 100%;
+    margin: 0;
+  }
+  .terminal .ticket {
+    min-width: 0;
+  }
+  .terminal .ticket button {
+    min-height: 26px;
+  }
+  .terminal .inspector .dateFace,
+  .terminal .inspector .gap strong {
+    font-size: min(8vw, 38px);
+  }
+  .terminal .desk:has(.lab) .inspector {
+    max-height: min(310px, calc(100% - 295px));
+  }
+  .terminal .lab .ec {
+    min-height: 96px;
+  }
+  .terminal .lab {
+    overflow: auto;
+  }
+  .lab .action {
+    min-height: 28px;
+  }
+  .panel[aria-label="Close details"],
+  .panel[aria-label$="· values"] {
+    align-self: end;
+    width: 100%;
+    border-radius: 16px 16px 0 0;
+  }
+  .lab .panel small {
+    font-size: 13px;
+  }
+  .balanceList > div {
+    font-size: 13px;
   }
 }

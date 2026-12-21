@@ -74,10 +74,23 @@ export default function Atmosphere({
     const reduced = matchMedia("(prefers-reduced-motion: reduce)");
     let frame = 0,
       last = -1000;
+    let previous = 0,
+      slow = 0,
+      quality = 1;
     const render = (t: number) => {
+      if (!document.hidden && previous && !reduced.matches) {
+        const elapsed = t - previous;
+        slow = elapsed > 35 && elapsed < 500 ? slow + 1 : Math.max(0, slow - 1);
+        if (slow >= 5 && quality > 0.52) {
+          quality *= 0.74;
+          slow = 0;
+          resize();
+        }
+      }
+      previous = t;
       if (
         !document.hidden &&
-        ((t - last > 48 && !reduced.matches) ||
+        ((t - last >= (quality < 0.6 ? 47 : 31) && !reduced.matches) ||
           last < 0 ||
           pos.current !== uniforms.cursor.value)
       ) {
@@ -89,7 +102,10 @@ export default function Atmosphere({
       frame = requestAnimationFrame(render);
     };
     const resize = () => {
-      const w = Math.min(1440, canvas.clientWidth),
+      const w = Math.max(
+          1,
+          Math.round(quality * Math.min(1440, canvas.clientWidth)),
+        ),
         h = (canvas.clientHeight * w) / (canvas.clientWidth || 1);
       renderer.setSize(w, h, false);
       uniforms.size.value.set(w, h);

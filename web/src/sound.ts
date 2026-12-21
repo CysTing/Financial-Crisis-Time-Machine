@@ -7,13 +7,18 @@ let buffers: Promise<AudioBuffer[]> | undefined;
 let enabled = false,
   mix = [1, 0, 0];
 export function sound(on: boolean) {
-  enabled = on;
+  enabled = false;
   if (!on) {
     if (master && ctx) master.gain.setTargetAtTime(0, ctx.currentTime, 0.015);
-    return;
+    return true;
   }
   if (!ctx) {
-    const c = (ctx = new AudioContext());
+    try {
+      ctx = new AudioContext();
+    } catch {
+      return false;
+    }
+    const c = ctx;
     master = c.createGain();
     master.connect(c.destination);
     music = c.createGain();
@@ -47,8 +52,12 @@ export function sound(on: boolean) {
         console.warn("Atmosphere unavailable. Control tones remain enabled."),
       );
   }
-  ctx.resume();
+  enabled = true;
+  void ctx.resume().catch(() => {
+    enabled = false;
+  });
   master!.gain.setTargetAtTime(1, ctx.currentTime, 0.025);
+  return true;
 }
 const gains: GainNode[] = [];
 export function levels(a: number, b: number) {

@@ -33,6 +33,12 @@ export type View = {
   range: [number, number];
   zoom: (v: [number, number]) => void;
 };
+const compactDollars = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  notation: "compact",
+  maximumFractionDigits: 1,
+});
 const line = (
   arr: number[],
   x: (n: number) => number,
@@ -88,6 +94,7 @@ export function Plot({
   const sibling = comparisonIndex(r),
     other = values[sibling],
     decision = r.branches[active].split;
+  const dateIndices = new Map(dates.map((d, i) => [d, i]));
   const draw = (list: number[]) => line(list, x, y);
   const tickCount = Math.min(window.innerWidth < 760 ? 3 : 7, last);
   const totalLength = Math.max(1, r.clock),
@@ -150,8 +157,8 @@ export function Plot({
           const v = low + ((high - low) * n) / 4;
           return (
             <g key={n}>
-              <text x="92" y={y(v) + 5} textAnchor="end">
-                {money(v)}
+              <text className="axisValue" x="92" y={y(v) + 5} textAnchor="end">
+                {Math.abs(v) >= 100000 ? compactDollars.format(v) : money(v)}
               </text>
               <path d={"M100 " + y(v) + "H965"} className="grid" />
             </g>
@@ -191,7 +198,12 @@ export function Plot({
         {[0, 0.5, 1].map((k) => (
           <g key={k}>
             <path d={"M100 " + z(-k * depth) + "H965"} className="grid" />
-            <text x="92" y={z(-k * depth) + 5} textAnchor="end">
+            <text
+              className="axisValue"
+              x="92"
+              y={z(-k * depth) + 5}
+              textAnchor="end"
+            >
               {pct(-k * depth)}
             </text>
           </g>
@@ -227,7 +239,7 @@ export function Plot({
         {results[active].fills
           .filter((f) => f.date >= dates[0] && f.date <= dates.at(-1)!)
           .map((f, j) => {
-            const n = dates.indexOf(f.date);
+            const n = dateIndices.get(f.date)!;
             return (
               <circle
                 key={j}
@@ -378,6 +390,7 @@ export function Arc({ m, r, select, at, results }: View) {
       aria-valuemin={0}
       aria-valuemax={r.clock}
       aria-valuenow={at}
+      aria-valuetext={m.dates[at]}
       onKeyDown={(e) => {
         if (e.key === "ArrowLeft" || e.key === "ArrowRight")
           select(clamp(at + (e.key === "ArrowLeft" ? -1 : 1), 0, r.clock));

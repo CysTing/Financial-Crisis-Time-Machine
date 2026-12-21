@@ -12,7 +12,7 @@ import {
   type Fill,
   type Point,
 } from "./model.ts";
-import { signal, testRule, parseRule } from "./rules.ts";
+import { scheduled, signal, testRule, parseRule } from "./rules.ts";
 
 function due(flow: Flow, date: string, previous: string) {
   const first = flow.date;
@@ -85,6 +85,8 @@ export function replay(m: Market, r: Run, b: Branch): Result {
     units = zero(),
     basis = zero(),
     pnl = zero();
+  let deposits = 0,
+    withdrawals = 0;
   let cash = r.capital,
     net = cash,
     fees = 0,
@@ -185,6 +187,7 @@ export function replay(m: Market, r: Run, b: Branch): Result {
       const count = due(f, date, prev);
       if (!count) continue;
       if (f.amount > 0) {
+        deposits += f.amount * count;
         cash += f.amount * count;
         flow += f.amount * count;
         contributed = true;
@@ -223,6 +226,7 @@ export function replay(m: Market, r: Run, b: Branch): Result {
       cover = undefined;
     }
     if (request && cash + 1e-6 >= owed) {
+      withdrawals += owed;
       cash -= owed;
       flow -= owed;
       owed = 0;
@@ -274,6 +278,7 @@ export function replay(m: Market, r: Run, b: Branch): Result {
           continue;
         }
         if (f.amount > 0) {
+          deposits += f.amount;
           cash += f.amount;
           flow += f.amount;
           contributed = true;
@@ -286,6 +291,7 @@ export function replay(m: Market, r: Run, b: Branch): Result {
         }
       }
       if (request && cash + 1e-6 >= owed) {
+        withdrawals += owed;
         cash -= owed;
         flow -= owed;
         owed = 0;
@@ -298,13 +304,7 @@ export function replay(m: Market, r: Run, b: Branch): Result {
     cash = Math.max(0, cash);
     const next = m.dates[i + 1],
       freq = plan.frequency;
-    const dueAtClose = (freq: string) =>
-      freq === "Daily" ||
-      (freq === "Monthly" && date.slice(0, 7) !== next?.slice(0, 7)) ||
-      (freq === "Yearly" && date.slice(0, 4) !== next?.slice(0, 4)) ||
-      (freq === "Quarterly" &&
-        new Date(date).getUTCMonth() % 3 === 2 &&
-        date.slice(0, 7) !== next?.slice(0, 7));
+    const dueAtClose = (frequency: string) => scheduled(m, i, frequency);
     const period = dueAtClose(freq);
     function queue(p: Plan, reason: string) {
       pending = { at: i, reason, target: signal(p, m, i) };
@@ -362,6 +362,11 @@ export function replay(m: Market, r: Run, b: Branch): Result {
       if (a.note && !notice) notice = a.note;
     }
     if (request?.policy === "Manual" && !cover) manual = true;
+    if (!next && owed > 0) {
+      pending = undefined;
+      manual = false;
+      notice = "Withdrawal unfilled · no later close";
+    }
     if (!next && pending) {
       notice = "Order cancelled • no later close";
       pending = undefined;
@@ -378,6 +383,8 @@ export function replay(m: Market, r: Run, b: Branch): Result {
       cash,
       held,
       net,
+      deposits,
+      withdrawals,
       fees,
       interest,
       distributions,

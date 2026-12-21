@@ -4,6 +4,12 @@ export type Bar = {
   low?: number;
   volume?: number;
 };
+export type Identity = {
+  symbol: string;
+  sector?: string;
+  membership?: string;
+  exchange?: string;
+};
 export type Market = {
   label: string;
   symbols: string[];
@@ -17,8 +23,7 @@ export type Market = {
   income?: Record<string, number[]>;
   daily?: boolean;
   exits?: ({ date: string; amount: number } | null)[];
-  sectors?: string[];
-  membership?: string[];
+  identities?: Record<string, (Identity | null)[]>;
   version?: string;
 };
 export const strategies = [
@@ -119,6 +124,8 @@ export type Point = {
   open: number;
   pnl: number[];
   flow: number;
+  deposits: number;
+  withdrawals: number;
   returns: number;
   pending: string;
   owed: number;
