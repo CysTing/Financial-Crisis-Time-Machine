@@ -27,8 +27,7 @@ try {
         console.log(m.type(), m.text().slice(0, 150));
     });
     await page.goto(url);
-    await page.waitForSelector(".cold", { state: "hidden" });
-    await page.waitForSelector(".orb");
+    await page.waitForSelector(".epoch-0");
     const key = async (name) => {
       const button = page
         .getByRole("button", { name, exact: typeof name === "string" })
@@ -36,8 +35,10 @@ try {
       await button.focus();
       await button.press("Enter");
     };
+    await key(/2008 financial crisis/i);
     await key("Sandbox");
-    await key(/enter 2008/i);
+    await key(/rewind to 2008/i);
+    await key("Skip rewind");
     await page.waitForSelector(".entering");
     if (width === 640) await key(/skip entrance/i);
     else {

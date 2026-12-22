@@ -8,12 +8,12 @@
     "build": "tsc --noEmit && vite build --base=./ && node tools/manifest.mjs",
     "test": "node --experimental-strip-types --test tests/*.test.ts",
     "preview": "vite preview",
-    "test:browser": "node tests/browser.mjs"
+    "test:browser": "node tests/browser.mjs && node tests/opening.mjs"
   },
   "dependencies": {
-    "@fontsource/cinzel": "^5.2.0",
+    "@fontsource/cormorant-garamond": "^5.3.1",
     "@fontsource/exo-2": "^5.2.0",
-    "@fontsource/orbitron": "^5.2.0",
+    "@fontsource/libre-caslon-display": "^5.3.1",
     "echarts": "^6.0.0",
     "gsap": "^3.13.0",
     "idb-keyval": "^6.2.2",

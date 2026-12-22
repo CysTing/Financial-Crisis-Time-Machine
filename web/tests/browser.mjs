@@ -25,7 +25,7 @@ const create = async (width, height) => {
     });
   page.setDefaultTimeout(15000);
   await page.goto(url);
-  await page.waitForSelector(".orb");
+  await page.waitForSelector(".epoch-0");
   assert.equal(await page.title(), "Financial Time Machine");
   assert.equal(await page.locator("vite-error-overlay").count(), 0);
   return {
@@ -39,6 +39,7 @@ const create = async (width, height) => {
 };
 try {
   const { page, click } = await create(1440, 900);
+  await click(/2008 financial crisis/i);
   assert.match(await page.locator(".sourceSwitch").innerText(), /historical/i);
   await click("Campaign data");
   await click("Synthetic demo");
@@ -54,7 +55,7 @@ try {
   assert.equal(await page.title(), "Financial Time Machine");
   assert.equal(await page.locator("vite-error-overlay").count(), 0);
   await click("Sandbox");
-  await click(/enter 2008/i);
+  await click(/rewind to 2008/i);
   await click(/fork here/i);
   await click("All cash");
   await click("Create timeline");
@@ -245,7 +246,8 @@ try {
   assert.equal(await mobile.page.locator(".tradeInfo").isVisible(), false);
   await mobile.click(/Show trade inspector/i);
   await mobile.click("Time machine home");
-  await mobile.click(/enter 2008/i);
+  await mobile.click(/2008 financial crisis/i);
+  await mobile.click(/rewind to 2008/i);
   await mobile.page.waitForSelector(".ticket");
   assert.doesNotMatch(
     await mobile.page.locator(".ticket").innerText(),
@@ -452,7 +454,8 @@ try {
     }),
   );
   await denied.page.reload();
-  await denied.click(/Enter 2008/i);
+  await denied.click(/2008 financial crisis/i);
+  await denied.click(/rewind to 2008/i);
   await denied.page.getByText(/Autosave unavailable/).waitFor();
   const fallback = denied.page.waitForEvent("download");
   await denied.click(/Download save/);

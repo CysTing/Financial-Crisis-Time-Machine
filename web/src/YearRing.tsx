@@ -105,13 +105,13 @@ export function YearRing({
             q = pos(y === selected ? 94 : major ? 107 : 119),
             label = pos(147);
           return (
-            <g key={i} fill={y >= a && y <= b ? "#fff500" : "#b8c6d2"}>
+            <g key={i} fill={y >= a && y <= b ? "#e9c18a" : "#b8c6d2"}>
               {!!windows.length && (
                 <circle
                   cx={pos(88).x}
                   cy={pos(88).y}
                   r="1.55"
-                  fill={inYear(y).length ? "#61f2e8" : "#435363"}
+                  fill={inYear(y).length ? "#cbbe96" : "#435363"}
                 />
               )}
               <line
@@ -123,7 +123,7 @@ export function YearRing({
                   y === selected
                     ? "white"
                     : y >= a && y <= b
-                      ? "#fff500"
+                      ? "#e9c18a"
                       : "#7b8f9c"
                 }
                 strokeWidth={y === selected ? 3 : 1}
@@ -145,7 +145,7 @@ export function YearRing({
           x="160"
           y="127"
           fill="#eef6ff"
-          fontFamily="Cinzel"
+          fontFamily="Libre Caslon Display, Georgia, serif"
           fontSize="42"
           textAnchor="middle"
         >
@@ -154,7 +154,7 @@ export function YearRing({
         <text
           x="160"
           y="148"
-          fill="#fff500"
+          fill="#e9c18a"
           fontSize="10"
           textAnchor="middle"
           letterSpacing="3"

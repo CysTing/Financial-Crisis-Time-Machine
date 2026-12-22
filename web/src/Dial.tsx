@@ -1,18 +1,20 @@
-import { useMemo, useRef, useState, useEffect, type PointerEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
-  ChevronsRight,
-  ChevronRight,
-  ChevronLeft,
-  ChevronDown,
   VolumeX,
   Volume2,
   FolderOpen,
   Settings2,
+  UserRound,
+  MoveLeft,
+  Rewind as RewindIcon,
 } from "lucide-react";
 import { crises, demo } from "./data.ts";
 import { clamp, makeRun, money, type Run, type Market } from "./model.ts";
-import { blend, sound, levels, tone } from "./sound.ts";
-import Atmosphere, { Lightning } from "./Atmosphere.tsx";
+import { tone, levels, sound, isSoundEnabled, ambience } from "./sound.ts";
+import { Panel } from "./Setup.tsx";
+import { World, TradingRing, settings } from "./World.tsx";
+import { Rewind } from "./Rewind.tsx";
+
 export function Brand({ onClick }: { onClick: () => void }) {
   return (
     <button className="brand" onClick={onClick} aria-label="Time machine home">
@@ -29,7 +31,7 @@ export function Audio() {
   const [supported, setSupported] = useState(
     typeof AudioContext !== "undefined",
   );
-  const [on, enable] = useState(false),
+  const [on, enable] = useState(isSoundEnabled),
     [open, show] = useState(false);
   const [vol, V] = useState<[number, number]>(() => {
     try {
@@ -54,7 +56,16 @@ export function Audio() {
     levels(...vol);
   }, [vol]);
   return (
-    <div className="audio">
+    <div
+      className="audio"
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && open) {
+          e.preventDefault();
+          e.stopPropagation();
+          show(false);
+        }
+      }}
+    >
       <button
         disabled={!supported}
         title={
@@ -70,6 +81,7 @@ export function Audio() {
             return;
           }
           levels(...vol);
+          show(false);
           tone("lock");
           enable(!on);
         }}
@@ -121,230 +133,16 @@ export function DateFace({ day, click }: { day: string; click?: () => void }) {
     </button>
   );
 }
-function orbitLine(x: number) {
-  return 478 + 121 * Math.sqrt(Math.max(0, 1 - ((x - 740) / 709) ** 2));
-}
-function Orb({
-  m,
-  index,
-  select,
-}: {
-  m: Market;
-  index: number;
-  select: (n: number) => void;
-}) {
-  const x = 85 + (index / (m.dates.length - 1)) * 1305,
-    y = orbitLine(x);
-  const ref = useRef<SVGSVGElement>(null);
-  const scrub = (e: PointerEvent<SVGSVGElement>) => {
-    const el = ref.current!,
-      rect = el.getBoundingClientRect();
-    const n = Math.round(
-      clamp((((e.clientX - rect.left) / rect.width) * 1480 - 85) / 1305) *
-        (m.dates.length - 1),
-    );
-    if (n !== index) {
-      if (Math.abs(n - index) > 3) tone();
-      select(n);
-    }
-  };
-  const pts = useMemo(() => {
-    const v = m.prices.slice(0, index + 1).map((p) => p[0]),
-      min = Math.min(...v),
-      max = Math.max(...v);
-    return v.map((p, i) => {
-      const u = 85 + (i / (m.dates.length - 1)) * 1305;
-      return [
-        u,
-        Math.min(orbitLine(u) - 6, 542 - (158 * (p - min)) / (max - min || 1)),
-      ];
-    });
-  }, [m, index]);
-  const path = "M" + pts.map((v) => v.join(",")).join(" L"),
-    year = m.dates[index].slice(0, 4);
-  const ticks = Array.from({ length: 133 }, (_, i) => {
-    const t = (i / 132 - 0.5) * Math.PI * 0.962,
-      u = 740 + 709 * Math.sin(t);
-    return [u, orbitLine(u)];
-  });
+
+function Monogram() {
   return (
-    <svg
-      className="orb"
-      ref={ref}
-      viewBox="0 275 1480 405"
-      preserveAspectRatio="none"
-      role="slider"
-      aria-label="Scrub trading day"
-      aria-valuemin={0}
-      aria-valuemax={m.dates.length - 1}
-      aria-valuenow={index}
-      aria-valuetext={m.dates[index]}
-      tabIndex={0}
-      onKeyDown={(e) => {
-        if (["ArrowRight", "ArrowLeft", "Home", "End"].includes(e.key)) {
-          e.preventDefault();
-          select(
-            e.key === "Home"
-              ? 0
-              : e.key === "End"
-                ? m.dates.length - 1
-                : clamp(
-                    index + (e.key === "ArrowLeft" ? -1 : 1),
-                    0,
-                    m.dates.length - 1,
-                  ),
-          );
-        }
-      }}
-      onPointerDown={(e) => {
-        e.currentTarget.setPointerCapture(e.pointerId);
-        scrub(e);
-      }}
-      onPointerMove={(e) => {
-        if (e.currentTarget.hasPointerCapture(e.pointerId)) scrub(e);
-      }}
-    >
-      <defs>
-        <linearGradient id="metal">
-          <stop stopColor="#608299" />
-          <stop offset=".13" stopColor="#f7fcff" />
-          <stop offset=".34" stopColor="#9ebaca" />
-          <stop offset=".54" stopColor="white" />
-          <stop offset=".82" stopColor="#8cb4c8" />
-          <stop offset="1" stopColor="white" />
-        </linearGradient>
-        <linearGradient id="cliff" x2="0" y2="1">
-          <stop stopColor="#b9d5ed" stopOpacity=".35" />
-          <stop offset=".24" stopColor="#243743" stopOpacity=".33" />
-          <stop offset="1" stopColor="#080d11" stopOpacity=".03" />
-        </linearGradient>
-        <linearGradient
-          id="beam"
-          gradientUnits="userSpaceOnUse"
-          x1="0"
-          y1="290"
-          x2="0"
-          y2="610"
-        >
-          <stop stopColor="#fff500" stopOpacity="0" />
-          <stop offset=".4" stopColor="#fff500" />
-          <stop offset="1" stopColor="#fff500" />
-        </linearGradient>
-        <radialGradient id="glint">
-          <stop stopColor="white" />
-          <stop offset=".15" stopColor="#c2e7ff" stopOpacity=".85" />
-          <stop offset="1" stopColor="#6cabd7" stopOpacity="0" />
-        </radialGradient>
-      </defs>
-      <path
-        d="M31 478v63 A709 121 0 0 0 1449 541v-63 A709 121 0 0 1 31 478"
-        fill="#020607"
-        stroke="url(#metal)"
-        opacity=".89"
-      />
-      <ellipse
-        cx="740"
-        cy="478"
-        rx="709"
-        ry="121"
-        fill="none"
-        stroke="url(#metal)"
-        strokeWidth="2.4"
-        className="rim"
-      />
-      <path
-        d={
-          path +
-          " L" +
-          x +
-          " " +
-          y +
-          " A709 121 0 0 1 85 " +
-          orbitLine(85) +
-          " Z"
-        }
-        fill="url(#cliff)"
-      />
-      {pts
-        .filter((_, i) => i % 2 === 0)
-        .map(([u, v], i) => (
-          <line
-            key={i}
-            x1={u}
-            x2={u - (26 * (u - 740)) / 709}
-            y1={v}
-            y2={orbitLine(u) - 2}
-            stroke="#91c6ef"
-            opacity={0.04 + 0.09 * Math.sin(i) ** 2}
-          />
-        ))}
-      <path
-        d={path}
-        fill="none"
-        stroke="#fff"
-        strokeWidth="2.1"
-        className="shine"
-      />
-      <path
-        d="M31 478 A709 121 0 0 0 1449 478"
-        fill="none"
-        stroke="white"
-        className="rim"
-        strokeWidth="2"
-      />
-      {ticks.map(([u, v], i) => (
-        <path
-          key={i}
-          d={
-            "M" +
-            u +
-            " " +
-            (v + 6) +
-            "v" +
-            (i % 11 === 0 ? 19 : i % 3 === 0 ? 12 : 8)
-          }
-          stroke="#edf9ff"
-          opacity=".92"
-          strokeWidth={i % 11 === 0 ? 3 : 1.4}
-        />
-      ))}
-      <ellipse rx="74" ry="8" fill="url(#glint)">
-        <animateMotion
-          dur="13s"
-          repeatCount="indefinite"
-          path="M31 478A709 121 0 1 1 1449 478A709 121 0 1 1 31 478"
-        />
-      </ellipse>
-      <path
-        d={"M" + x + " 291V" + (y + 25)}
-        stroke="#fff500"
-        strokeWidth="3"
-        className="beam"
-      />
-      <ellipse cx={x} cy={y} rx="15" ry="2.3" className="beam" fill="#fff600" />
-      {[-1, 0, 1].map((offset) => {
-        const u = clamp(x, 100, 1380) + offset * 358;
-        return (
-          u > 48 &&
-          u < 1432 && (
-            <text
-              key={offset}
-              x={u}
-              y={orbitLine(u) + 52}
-              textAnchor="middle"
-              fill={offset ? "white" : "#fff500"}
-              fontFamily="Orbitron"
-              fontWeight="800"
-              fontSize="25"
-            >
-              {+year + offset}
-            </text>
-          )
-        );
-      })}
-    </svg>
+    <div className="monogram" aria-hidden>
+      <img src="./orbit.svg" alt="" />
+      FTM
+    </div>
   );
 }
+
 export function Dial({
   open,
   start,
@@ -352,39 +150,39 @@ export function Dial({
   open: (panel: string) => void;
   start: (r: Run, m: Market) => void;
 }) {
-  const [scenario, S] = useState(0),
+  const [scenario, S] = useState(-1),
     [historical, setHistorical] = useState(true),
     [m, M] = useState<Market>(),
     [index, I] = useState(0),
     [mode, P] = useState<"Hardcore" | "Sandbox">("Hardcore"),
-    [capital, C] = useState(100000);
-  const [picker, D] = useState(false),
+    [capital, C] = useState(100000),
+    [retry, retryFetch] = useState(0),
+    [picker, D] = useState(false),
     [edit, E] = useState(false),
-    [err, fail] = useState("");
+    [err, fail] = useState(""),
+    [rewinding, wind] = useState(false);
   const c = crises[scenario],
-    date = m?.dates[index] || c.date;
-  const [cold, show] = useState(() => {
-    try {
-      if (sessionStorage.getItem("ftm-opened")) return false;
-    } catch {
-      /* Storage can be disabled. */
-    }
-    return;
-    !matchMedia("(prefers-reduced-motion: reduce)").matches;
-  });
+    overview = !c,
+    setting = settings[scenario + 1],
+    date = m?.dates[index] || c?.date;
+  const focus = useRef<string>(""),
+    spot = useRef<HTMLElement>(null),
+    hovered = useRef(-1);
+  const change = (idx: number) => {
+    if (scenario !== idx) {
+      M(undefined);
+      I(0);
+      fail("");
+    } else if (m && c) I(m.dates.indexOf(c.date));
+    hovered.current = -1;
+    focus.current = idx < 0 ? ".epoch-" + scenario : ".back";
+    S(idx);
+    D(false);
+    E(false);
+  };
   useEffect(() => {
-    try {
-      sessionStorage.setItem("ftm-opened", "1");
-    } catch {
-      /* No session storage. */
-    }
-    const t = setTimeout(() => show(false), 2300);
-    return () => clearTimeout(t);
-  }, []);
-  useEffect(() => {
+    if (!c) return;
     let ok = true;
-    M(undefined);
-    fail("");
     demo(c.key, historical)
       .then((d) => {
         if (ok) {
@@ -398,220 +196,298 @@ export function Dial({
     return () => {
       ok = false;
     };
-  }, [scenario, historical]);
+  }, [c, historical, retry]);
   useEffect(() => {
-    blend(0.72, scenario === 0 ? 0.19 : 0.05, 0.08);
-  }, [scenario]);
-  const change = (idx: number) => {
-    tone("lock");
-    S((idx + 3) % 3);
-    D(false);
+    if (focus.current)
+      spot.current
+        ?.querySelector<HTMLElement>(focus.current)
+        ?.focus({ preventScroll: true });
+    focus.current = "";
+  }, [scenario, rewinding]);
+  useEffect(() => {
+    if (!rewinding) return ambience(scenario);
+  }, [scenario, rewinding]);
+  const launch = () => {
+    if (m)
+      start(
+        makeRun(m, mode, c.key, c.name, index, clamp(capital, 1, 1e12), 5),
+        m,
+      );
   };
-  const progress = m ? index / (m.dates.length - 1) : 0.5;
+  const confirm = () => {
+    if (!m) return;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      tone("lock");
+      launch();
+    } else wind(true);
+  };
   return (
-    <main className="dial">
-      <Atmosphere cursor={(85 + 1305 * progress) / 1480} water={0.43} />
-      <Lightning active={!scenario} />
-      <div className="homeHead">
-        <Brand onClick={() => D(!picker)} />
-        <button
-          aria-label="Saved runs"
-          className="library"
-          onClick={() => open("Saved runs")}
-        >
-          <FolderOpen size={18} /> <span>Saved runs</span>
-        </button>
-      </div>
-      <div className="hero">
-        <button className="era" onClick={() => D(!picker)}>
-          {c.name}
-          <ChevronDown size={17} />
-        </button>
-        <DateFace day={date} click={() => D(!picker)} />
-      </div>
-      {m && <Orb m={m} index={index} select={I} />}
-      {err && (
-        <button className="alert" onClick={() => D(true)}>
-          {err} · Choose source
-        </button>
-      )}
-      <div className="edge">
-        <button
-          className="sourceSwitch"
-          aria-label="Campaign data"
-          onClick={() => D(true)}
-        >
-          {historical ? "VTSMX　/　Historical" : "SPY　/　Synthetic demo"} ▾
-        </button>
-        <span>
-          Severity &nbsp; / &nbsp; {c.level} <i>{"▰".repeat(4 - scenario)}</i>
-        </span>
-      </div>
-      <div className="scrub">
-        <button
-          aria-label="Previous crisis"
-          onClick={() => change(scenario - 1)}
-        >
-          <ChevronLeft />
-        </button>
-        <button onClick={() => D(!picker)}>Scrub time</button>
-        <button aria-label="Next crisis" onClick={() => change(scenario + 1)}>
-          <ChevronRight />
-        </button>
-      </div>
-      <div className="console">
-        <div className="capital">
-          <span>Capital / USD</span>
-          {edit ? (
-            <input
-              aria-label="Capital"
-              type="number"
-              autoFocus
-              value={capital || ""}
-              onChange={(e) => C(+e.target.value)}
-              onBlur={() => {
-                C(clamp(capital, 1, 1e12));
-                E(false);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") e.currentTarget.blur();
-              }}
-            />
+    <main
+      ref={spot}
+      className="gateway"
+      data-scene={setting.file}
+      style={
+        {
+          "--accent": setting.accent,
+          "--light": setting.light,
+        } as React.CSSProperties
+      }
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && !picker && !overview && !rewinding && !edit)
+          change(-1);
+      }}
+    >
+      {!rewinding && <World scene={scenario} hovered={hovered} />}
+      <header className="timeHead">
+        {!rewinding &&
+          (overview ? (
+            <Monogram />
           ) : (
-            <button onClick={() => E(true)}>{money(capital)}</button>
-          )}
-        </div>
-        <button
-          className="enter"
-          disabled={!m}
-          onClick={() => {
-            if (m) {
-              tone("lock");
-              start(makeRun(m, mode, c.key, c.name, index, capital, 5), m);
-            }
+            <button className="back" onClick={() => change(-1)}>
+              <MoveLeft strokeWidth={1.4} />
+              All crises
+            </button>
+          ))}
+        {!rewinding && (
+          <>
+            <button
+              className="shortcut"
+              aria-label="Personal simulator"
+              onClick={() => open("Personal simulator")}
+            >
+              <UserRound />
+              <span>Personal simulator</span>
+            </button>
+            <button
+              className="shortcut"
+              aria-label="Saved runs"
+              onClick={() => open("Saved runs")}
+            >
+              <FolderOpen />
+              <span>Saved runs</span>
+            </button>
+          </>
+        )}
+        <Audio />
+      </header>
+      {rewinding ? (
+        <Rewind
+          scene={scenario}
+          date={date}
+          finish={launch}
+          cancel={() => {
+            focus.current = ".rewindAction";
+            wind(false);
           }}
-        >
-          Enter {date.slice(0, 4)} <ChevronsRight strokeWidth={4} />
-        </button>
-        <div className="modeBox">
-          <span>Mode</span>
-          <div>
-            {(["Hardcore", "Sandbox"] as const).map((v) => (
+        />
+      ) : overview ? (
+        <>
+          <div className="skyCopy">
+            <h1>
+              Financial
+              <br />
+              <span>Time Machine</span>
+            </h1>
+            <div className="inscription">Select a crisis</div>
+          </div>
+          <nav aria-label="Crisis timeline" className="epochs">
+            {crises.map((k, i) => (
               <button
-                key={v}
-                aria-pressed={mode === v}
-                onClick={() => {
-                  tone();
-                  P(v);
+                key={k.key}
+                className={"epoch epoch-" + i}
+                onClick={() => change(i)}
+                onPointerEnter={() => {
+                  hovered.current = i;
+                }}
+                onPointerLeave={() => {
+                  hovered.current = -1;
+                }}
+                onFocus={() => {
+                  hovered.current = i;
+                }}
+                onBlur={() => {
+                  hovered.current = -1;
+                }}
+                onKeyDown={(e) => {
+                  if (["ArrowRight", "ArrowLeft"].includes(e.key)) {
+                    const next = (i + (e.key === "ArrowRight" ? 1 : 2)) % 3;
+                    spot.current
+                      ?.querySelector<HTMLElement>(".epoch-" + next)
+                      ?.focus();
+                  }
                 }}
               >
-                {v}
+                <strong>{k.date.slice(0, 4)}</strong>
+                <span>{settings[i + 1].title}</span>
               </button>
             ))}
-          </div>
-        </div>
-      </div>
-      <button
-        className="personalLink"
-        onClick={() => open("Personal simulator")}
-      >
-        Personal simulator &nbsp; / &nbsp; 1970 – Today{" "}
-        <ChevronRight size={15} />
-      </button>
-      {picker && (
-        <div className="shade" onClick={() => D(false)}>
-          <section
-            className="panel compact"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="row spread">
-              <h2>Select a moment</h2>
-              <button onClick={() => D(false)}>Close</button>
+          </nav>
+        </>
+      ) : (
+        <div className="selection" key={c.key}>
+          <div className="skyCopy">
+            <h1 className="inscription">{setting.title}</h1>
+            <DateFace day={date} click={() => D(true)} />
+            <div className="intensity" aria-label={"Severity " + c.level}>
+              <span aria-hidden>{"╱".repeat(4 - scenario)}</span>
+              {c.level}
             </div>
-            <div className="row">
-              {["Historical", "Synthetic demo"].map((name, i) => (
+          </div>
+          {m && (
+            <TradingRing
+              m={m}
+              index={index}
+              select={I}
+              color={setting.accent}
+            />
+          )}
+          {err && (
+            <button className="alert" onClick={() => D(true)}>
+              {err} · Choose source
+            </button>
+          )}
+          <div className="launchDeck">
+            <div className="capital">
+              <span className="inscription">Capital</span>
+              {edit ? (
+                <input
+                  aria-label="Capital"
+                  type="number"
+                  min={1}
+                  max={1e12}
+                  autoFocus
+                  value={capital || ""}
+                  onChange={(e) => C(+e.target.value)}
+                  onBlur={() => {
+                    C(clamp(capital, 1, 1e12));
+                    E(false);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") e.currentTarget.blur();
+                  }}
+                />
+              ) : (
+                <button onClick={() => E(true)}>{money(capital)}</button>
+              )}
+            </div>
+
+            <button className="rewindAction" disabled={!m} onClick={confirm}>
+              <RewindIcon fill="currentColor" strokeWidth={0.5} />
+              {m
+                ? "Rewind to " + date.slice(0, 4)
+                : err
+                  ? "Unavailable"
+                  : "Loading…"}
+            </button>
+            <div className="modeBox">
+              {(["Hardcore", "Sandbox"] as const).map((v) => (
                 <button
-                  key={name}
-                  className="action"
-                  aria-pressed={historical === (i === 0)}
-                  onClick={() => setHistorical(i === 0)}
+                  key={v}
+                  aria-label={v}
+                  aria-pressed={mode === v}
+                  onClick={() => {
+                    tone();
+                    P(v);
+                  }}
                 >
-                  {name}
+                  {v}
                 </button>
               ))}
             </div>
-            {historical ? (
-              <small>
-                Actual US closes · VTSMX stocks and VBTLX bonds, plus MSFT, JPM,
-                JNJ and KO. Reported distributions credit cash on their recorded
-                dates. Simulated trades and fees. Data via{" "}
-                <a
-                  href="https://github.com/securities-js/market-data"
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  securities-js (CC BY 4.0)
-                </a>
-                .
-              </small>
-            ) : (
-              <small>
-                Generated prices for seven ETFs. The 60/40 portfolio holds SPY
-                and AGG. This is a practice scenario.
-              </small>
-            )}
-            {crises.map((k, i) => (
-              <button
-                key={i}
-                className="option"
-                onClick={() => {
-                  if (i === scenario && m) I(m.dates.indexOf(c.date));
-                  change(i);
-                }}
-              >
-                {k.date.slice(0, 4)} &nbsp; {k.name}
-              </button>
-            ))}
-            {m && (
-              <label>
-                Trading day
-                <input
-                  type="date"
-                  min={m.dates[0]}
-                  max={m.dates.at(-1)}
-                  value={date}
-                  onChange={(e) => {
-                    const n = m.dates.findIndex((d) => d >= e.target.value);
-                    if (n >= 0) I(n);
-                  }}
-                />
-              </label>
-            )}
-            <p>
-              Drag the ring to change the day. Earlier sessions use a monthly
-              60/40 portfolio. Changing the data resets the starting date.
-            </p>
-            <button className="primary" onClick={() => D(false)}>
-              Set date
-            </button>
-            <button
-              className="option"
-              onClick={() => {
-                D(false);
-                open("Personal simulator");
-              }}
-            >
-              Explore 1970 – today / Import CSV
-            </button>
-          </section>
+          </div>
+          <button
+            className="sourceSwitch"
+            aria-label="Campaign data"
+            onClick={() => D(true)}
+          >
+            {historical ? "Historical" : "Synthetic demo"}
+          </button>
         </div>
       )}
-      {cold && (
-        <button className="cold" onClick={() => show(false)}>
-          <small>15 &nbsp; SEP &nbsp; 2008</small>
-          <strong>{crises[0].news}</strong>
-          <small>Skip opening &nbsp; ›</small>
-        </button>
+      {picker && (
+        <Panel title="Select a moment" close={() => D(false)}>
+          <div className="row">
+            {["Historical", "Synthetic demo"].map((name, i) => (
+              <button
+                key={name}
+                className="action"
+                aria-pressed={historical === (i === 0)}
+                onClick={() => {
+                  if (historical !== (i === 0) || err) {
+                    M(undefined);
+                    if (err) retryFetch((n) => n + 1);
+                    fail("");
+                    setHistorical(i === 0);
+                  }
+                }}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
+          {historical ? (
+            <small>
+              Actual US closes · VTSMX stocks and VBTLX bonds, plus MSFT, JPM,
+              JNJ and KO. Reported distributions credit cash on their recorded
+              dates. Simulated trades and fees. Data via{" "}
+              <a
+                href="https://github.com/securities-js/market-data"
+                target="_blank"
+                rel="noreferrer"
+              >
+                securities-js (CC BY 4.0)
+              </a>
+              .
+            </small>
+          ) : (
+            <small>
+              Generated prices for seven ETFs. The 60/40 portfolio holds SPY and
+              AGG. This is a practice scenario.
+            </small>
+          )}
+          {crises.map((k, i) => (
+            <button
+              key={i}
+              className="option"
+              onClick={() => {
+                change(i);
+              }}
+            >
+              {k.date.slice(0, 4)} &nbsp; {k.name}
+            </button>
+          ))}
+          {m && (
+            <label>
+              Trading day
+              <input
+                type="date"
+                min={m.dates[0]}
+                max={m.dates.at(-1)}
+                value={date}
+                onChange={(e) => {
+                  const n = m.dates.findIndex((d) => d >= e.target.value);
+                  if (n >= 0) I(n);
+                }}
+              />
+            </label>
+          )}
+          <p>
+            Drag the ring to change the day. Earlier sessions use a monthly
+            60/40 portfolio. Changing the data resets the starting date.
+          </p>
+          <button className="primary" onClick={() => D(false)}>
+            Set date
+          </button>
+          <button
+            className="option"
+            onClick={() => {
+              D(false);
+              open("Personal simulator");
+            }}
+          >
+            Explore 1970 – today / Import CSV
+          </button>
+        </Panel>
       )}
     </main>
   );

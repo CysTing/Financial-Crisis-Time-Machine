@@ -4,10 +4,12 @@
 .terminal {
   display: grid;
   grid-template-rows: 7.5% 67% 25.5%;
-  --small: clamp(10px, 0.95vw, 17px);
+  --small: clamp(11px, 1.05vw, 19px);
   --base: clamp(12px, 1.13vw, 21px);
   font-size: var(--base);
-  background: #010507;
+  background: #14120f;
+  color: #ede4d5;
+  font-variant-numeric: tabular-nums;
 }
 .bar {
   display: flex;
@@ -17,10 +19,13 @@
   padding: 0 2.35vw;
 }
 .bar .brand {
-  font-size: 1.08vw;
+  font: 400 1.48vw/0.92 var(--serif);
+  text-transform: none;
+  letter-spacing: 0.02em;
 }
 .bar .brand img {
-  width: 4.7vw;
+  width: 4vw;
+  filter: none;
 }
 .bar .brand:after {
   content: "";
@@ -50,7 +55,7 @@
   content: "/";
   position: absolute;
   right: -1.4vw;
-  color: #90a1ab;
+  color: #b3a994;
 }
 .source {
   margin-left: auto;
@@ -66,11 +71,8 @@
 .play,
 .ranges button[aria-pressed="true"] {
   border: 1px solid var(--gold);
-  box-shadow:
-    0 0 10px #fff50032,
-    inset 0 0 9px #fff5001c;
-  border-radius: 4px;
-  transform: skewX(-16deg);
+  background: #ebcfa00a;
+  border-radius: 1px;
   color: var(--gold);
 }
 .source b {
@@ -129,14 +131,14 @@ body:has(.terminal) .audio {
 }
 .plots text {
   font: 16px "Exo 2";
-  fill: #e2ecf4;
+  fill: #e6ddce;
 }
 .plots text.chartTitle {
-  font: 600 14px Orbitron;
+  font: 600 15px var(--ui);
   letter-spacing: 3px;
 }
 .grid {
-  stroke: #748c9d;
+  stroke: #9a866e;
   stroke-opacity: 0.25;
   vector-effect: non-scaling-stroke;
 }
@@ -144,12 +146,11 @@ body:has(.terminal) .audio {
   fill: none;
   stroke-width: 1.8;
   vector-effect: non-scaling-stroke;
-  filter: drop-shadow(0 0 3px #c7f4ff4a);
 }
 .tooltip {
   position: absolute;
   top: 4%;
-  background: #02080ded;
+  background: #181511ed;
   border: 1px solid var(--line);
   padding: 9px 12px;
   pointer-events: none;
@@ -178,9 +179,9 @@ body:has(.terminal) .audio {
 }
 .sliders input::-webkit-slider-thumb {
   appearance: none;
-  background: #fbf3001a;
-  box-shadow: 0 0 10px #fff70066;
-  border: 2px solid #fff600;
+  background: #dfb9802b;
+
+  border: 2px solid #e4c08a;
   pointer-events: auto;
   width: 12px;
   height: 3.5vh;
@@ -215,13 +216,12 @@ body:has(.terminal) .audio {
   position: relative;
   padding: 1.4vh 0;
   color: var(--gold);
-  border-block: 1px solid #516066;
-  background: radial-gradient(ellipse at 50% 0, #fff50025, transparent 12%);
+  border-block: 1px solid #675949;
+  background: radial-gradient(ellipse at 50% 0, #d9ba871a, transparent 12%);
 }
 .gap strong {
   font: 500 min(4.25vw, 7.3vh)/1 var(--serif);
   letter-spacing: -0.05em;
-  filter: drop-shadow(0 0 9px #fff50044);
 }
 .gap .cap {
   color: white;
@@ -235,7 +235,7 @@ body:has(.terminal) .audio {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  border-bottom: 1px solid #37444c;
+  border-bottom: 1px solid #49433b;
   padding: 0.55em 0.12em;
   width: 100%;
 }
@@ -244,7 +244,7 @@ body:has(.terminal) .audio {
   font-weight: bold;
 }
 .tradeInfo span:not(.cap) {
-  border-bottom: 1px solid #293239;
+  border-bottom: 1px solid #413a32;
   padding-bottom: 0.38em;
 }
 .tradeInfo {
@@ -264,7 +264,7 @@ body:has(.terminal) .audio {
 }
 .ticket .row {
   font-size: 0.86em;
-  color: #c8d8e0;
+  color: #dfd3c2;
   gap: 4px;
 }
 .fork {
@@ -276,11 +276,8 @@ body:has(.terminal) .audio {
   gap: 1.2em;
   letter-spacing: 0.22em;
   text-transform: uppercase;
-  border: 2px solid var(--gold);
-  transform: skew(-15deg);
-  box-shadow:
-    0 0 16px #ffeb002b,
-    inset 0 0 10px #ffeb0012;
+  border: 1px solid var(--gold);
+  background: #ebcfa00a;
   font: 600 var(--small) var(--ui);
   padding: 1.2vh 4px;
 }
@@ -289,7 +286,7 @@ body:has(.terminal) .audio {
 }
 .playback {
   position: relative;
-  border-top: 1px solid #afc0cb;
+  border-top: 1px solid #917859;
   background: linear-gradient(#0004, transparent);
 }
 .arc {
@@ -319,7 +316,6 @@ body:has(.terminal) .audio {
 }
 .playControls select {
   font-size: 1em;
-  transform: skew(-12deg);
   padding: 0.5em 0.8em;
 }
 .next {
@@ -337,7 +333,7 @@ body:has(.terminal) .audio {
   display: flex;
   justify-content: space-between;
   padding: 0 2vw;
-  color: #aac0cf;
+  color: #c5b7a4;
   text-transform: uppercase;
   letter-spacing: 0.15em;
   font-size: 0.78em;
@@ -382,7 +378,7 @@ body:has(.terminal) .audio {
   bottom: 3%;
   display: flex;
   gap: 1.5em;
-  background: #010709ec;
+  background: #0f0d0bec;
   padding: 12px 22px;
   border: 1px solid var(--line);
 }
@@ -411,7 +407,7 @@ body:has(.terminal) .audio {
   display: grid;
   gap: 4px;
   padding: 8px;
-  background: #15252f;
+  background: #2c251c;
   text-align: left;
 }
 @media (max-width: 760px) {
@@ -648,7 +644,7 @@ body:has(.terminal) .audio {
   border-block: 1px solid var(--line);
   display: grid;
   gap: 6px;
-  color: #cadce2;
+  color: #d8c9b7;
   font-size: 0.94em;
 }
 .difference button {
@@ -687,7 +683,7 @@ body:has(.terminal) .audio {
   left: 50%;
   top: -4px;
   position: absolute;
-  background: #627d8f;
+  background: #8a7355;
 }
 .impact i {
   position: absolute;
@@ -695,7 +691,7 @@ body:has(.terminal) .audio {
 }
 .panel summary {
   cursor: pointer;
-  color: #d6e7f2;
+  color: #eddfcc;
 }
 @media (max-width: 380px) {
   .bar {
@@ -730,8 +726,8 @@ body:has(.terminal) .audio {
 }
 .pricePreview {
   padding: 14px 16px;
-  background: linear-gradient(145deg, #0c202a, #061015);
-  border: 1px solid #37535e;
+  background: linear-gradient(145deg, #332b21, #1a1611);
+  border: 1px solid #584b39;
 }
 .pricePreview svg,
 .pricePreview input,
@@ -743,11 +739,11 @@ body:has(.terminal) .audio {
   padding: 0;
 }
 .pricePreview strong {
-  font: 500 24px Cinzel;
-  color: #e4f7ff;
+  font: 600 24px var(--ui);
+  color: #f5ead8;
 }
 .pricePreview small {
-  color: #b2d2dd;
+  color: #cdbda7;
 }
 .balanceList > div {
   display: flex;
@@ -761,7 +757,7 @@ body:has(.terminal) .audio {
 .balanceList b {
   text-align: right;
   font-weight: 500;
-  color: #b6e5e6;
+  color: #ecd6b4;
 }
 .balanceList > div > * {
   min-width: 0;
@@ -772,7 +768,7 @@ body:has(.terminal) .audio {
   font: 600 11px var(--ui);
   letter-spacing: 0.09em;
   text-transform: uppercase;
-  color: #87e1dc;
+  color: #ddc3a0;
   padding: 6px;
 }
 .sheetHandle {
@@ -804,7 +800,7 @@ body:has(.terminal) .audio {
     left: calc(50% - 18px);
     height: 2px;
     width: 36px;
-    background: #8eb9c4;
+    background: #d2bf9c;
     border-radius: 2px;
   }
   .terminal:not(.entering) .inspector.folded > :not(.sheetHandle) {
@@ -825,7 +821,7 @@ body:has(.terminal) .audio {
     flex: 1 1 0;
   }
   .terminal .inspector {
-    background: linear-gradient(165deg, #0a1a23de, #01070bc7);
+    background: linear-gradient(165deg, #251f18de, #17120fc7);
     border-radius: 14px 14px 0 0;
     border-left: 0;
     padding-top: 6px;

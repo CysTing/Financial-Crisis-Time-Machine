@@ -3,11 +3,23 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#03080b" />
+    <meta name="theme-color" content="#0b0c0d" />
+    <link
+      rel="preload"
+      as="image"
+      href="./scenes/horizon.webp"
+      media="(min-aspect-ratio: 1/1)"
+    />
+    <link
+      rel="preload"
+      as="image"
+      href="./scenes/horizon-tall.webp"
+      media="(aspect-ratio < 1/1)"
+    />
     <title>Financial Time Machine</title>
     <link rel="icon" href="./orbit.svg" />
   </head>
-  <body style="margin: 0; background: #03080b; color: #eceff0">
+  <body style="margin: 0; background: #0b0c0d; color: #ede6d9">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
