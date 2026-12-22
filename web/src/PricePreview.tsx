@@ -67,11 +67,11 @@ export function PricePreview({ m }: { m: Market }) {
         <polyline
           points={trace}
           fill="none"
-          stroke="#85e3dd"
+          stroke="#c6cbb2"
           strokeWidth="1.7"
         />
-        <path d={"M" + x(i) + " 5V92"} stroke="#fff500" />
-        <circle cx={x(i)} cy={y(prices[i])} fill="#fff500" r="4" />
+        <path d={"M" + x(i) + " 5V92"} stroke="#e9c18a" />
+        <circle cx={x(i)} cy={y(prices[i])} fill="#e9c18a" r="4" />
       </svg>
       <input
         type="range"

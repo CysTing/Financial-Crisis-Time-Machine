@@ -1,0 +1,189 @@
+.timeFilm {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  isolation: isolate;
+  --appear: 0;
+  --arrive: 0;
+  --exit: 0;
+  font-family: var(--display);
+}
+.timeFilm .scenery {
+  z-index: -2;
+  opacity: calc(1 - 0.53 * var(--appear));
+}
+.timeFilm:before,
+.timeFilm:after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.timeFilm:before {
+  z-index: -1;
+  background:
+    radial-gradient(ellipse at center, transparent 30%, #07080b9c),
+    linear-gradient(transparent 47%, #07080ac9 80%);
+  opacity: var(--appear);
+}
+.timeFilm:after {
+  background: #0e0c0c;
+  opacity: var(--exit);
+}
+.reverseDial {
+  --size: min(76cqh, 58cqw);
+  position: absolute;
+  top: 41.5%;
+  left: 50%;
+  translate: -50% -50%;
+  width: var(--size);
+  height: var(--size);
+  opacity: var(--appear);
+  transform: scale(calc(0.825 + 0.175 * var(--appear)));
+}
+.reverseDial canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.reverseDial time {
+  position: absolute;
+  left: 50%;
+  top: 108%;
+  translate: -50% -50%;
+  color: #e3ddd4;
+  font: 600 min(5.23cqh, 4.63cqw)/1 var(--display);
+  font-variant-numeric: lining-nums;
+  letter-spacing: 0.095em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  text-shadow: 0 1px 8px #0a0a0a;
+  transform: scale(calc(1 + var(--arrive) * 0.225));
+}
+.memory {
+  position: absolute;
+  left: 17.5%;
+  top: 35%;
+  white-space: nowrap;
+  color: var(--ivory);
+  text-shadow:
+    0 2px 12px #07080a,
+    0 1px 3px #000;
+  font: 600 min(3.73cqw, 6.7cqh)/1.02 var(--display);
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+.memory:nth-child(even) {
+  left: 82.5%;
+  top: 56%;
+}
+.memory b {
+  position: relative;
+  display: inline-block;
+  font-weight: 600;
+}
+.memory.cancelled b:after {
+  position: absolute;
+  content: "";
+  height: 0.066em;
+  left: -7%;
+  width: 114%;
+  top: 54%;
+  background: #b36e5b;
+  transform-origin: left;
+  transform: rotate(-9deg) scaleX(var(--ink));
+}
+.timeFilm button {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 0.35em;
+  text-shadow: 0 2px 6px black;
+  font: 600 clamp(18px, 1.5cqw, 28px)/1 var(--display);
+}
+.timeFilm svg {
+  width: 1em;
+  height: 1em;
+  stroke-width: 1.45;
+}
+.backFilm {
+  position: absolute;
+  top: clamp(28px, 3.825cqh, 55px);
+  left: 2.75%;
+  translate: 0 -50%;
+}
+.filmActions {
+  position: absolute;
+  bottom: 3.2%;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.3em;
+}
+.filmActions button {
+  font: italic 600 clamp(22px, 3.3cqh, 40px)/1 var(--display);
+}
+.filmActions button:first-child {
+  font-size: 20px;
+  justify-content: center;
+  width: 42px;
+}
+
+.filmActions button + button {
+  padding-left: 1em;
+  border-left: 1px solid #dec9ae8c;
+}
+.filmProgress {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 2px;
+  width: 100%;
+  transform-origin: left;
+  background: var(--accent);
+}
+
+@media (aspect-ratio<1/1) {
+  .reverseDial {
+    --size: min(93cqw, 51cqh);
+    top: 36%;
+  }
+  .reverseDial time {
+    font-size: min(7.15cqw, 4.34cqh);
+    top: 109%;
+  }
+  .memory {
+    left: 39%;
+    top: 12.9%;
+    font-size: min(8.65cqw, 5.1cqh);
+  }
+  .memory:nth-child(even) {
+    top: 78%;
+    left: 62%;
+  }
+  .filmActions {
+    bottom: 4.6%;
+  }
+}
+@media (.59<=aspect-ratio<1/1) {
+  .reverseDial {
+    --size: 45cqh;
+    top: 37%;
+  }
+  .memory {
+    top: 10%;
+    left: 29%;
+    font-size: min(6.5cqw, 4.6cqh);
+  }
+}
+@media (max-height: 520px) {
+  .filmActions {
+    bottom: 0;
+  }
+  .reverseDial {
+    --size: min(69cqh, 58cqw);
+    top: 40%;
+  }
+}

@@ -4,7 +4,13 @@
 
 ## Play the first fork
 
-Select **Sandbox** and **Enter 2008**. Watch the chart, inspector and timeline arrive individually, then assemble. Use **Sound on** for the three adaptive tracks. Pause or skip the entrance at any time. Reduced motion skips the entrance.
+Select **2008 · Financial crisis**, **2020 · Pandemic** or **2022 · Rate shock** on the circular timeline. Use Tab and the arrow keys to move between years. **All crises** returns to the timeline. Each scene is an illustration of the period. The line across the dial uses the first instrument's closing prices through your selected day.
+
+On the opening screen, waves break against the exchange. In 2008, lightning precedes two stages of falling masonry. The damage remains until you leave the scene. In 2020, rain moves across the runway lights. In 2022, smoke rises from the oil fields. The scenery pauses while the tab is hidden.
+
+Click the date or drag the marker to change the starting day. Hover over the ring, drag it or focus it with Tab to see the exact price. **Historical** opens the data and date controls. Pricing, fills and saved runs are independent of the scene and sound settings.
+
+For a first fork, choose **2008**, **Sandbox** and **Rewind to 2008**. The clock runs backwards before the chart, inspector and timeline appear separately and assemble. Pause or skip either sequence. **Back** or Escape during the rewind returns to setup without creating a run. Reduced motion skips both sequences and holds the scene still. Sound is optional, with separate music and effects levels.
 
 1. At 15 September, choose **Fork here → All cash → Create timeline**. The new path still owns its investments until the next close.
 2. Select **Next day**. The original portfolio stays invested. The other path sells at the 16 September close and pays fees.
@@ -79,7 +85,7 @@ node tests/reveal.mjs
 pnpm dev
 ```
 
-The browser test uses a local production preview with the repository base path. Set SITE_URL to exercise a deployed site, BROWSER to firefox or webkit after installing that engine, or CHANNEL to msedge for installed Edge. Unit tests compare 1,008 synthetic closing balances per strategy and 582 fills across six strategies with the Python fixture and exercise fills, rules, fees, holidays, settlements and withdrawals.
+The simulator and opening tests use a local production preview with the repository base path. Set SITE_URL to exercise a deployed site, BROWSER to firefox or webkit after installing that engine, or CHANNEL to msedge for installed Edge. Unit tests compare 1,008 synthetic closing balances per strategy and 582 fills across six strategies with the Python fixture and exercise fills, rules, fees, holidays, settlements and withdrawals.
 
 [Pages CI](../.github/workflows/pages.yml) builds and tests changes to web on pull requests. A main push affecting web or the workflow publishes only the tested dist directory. The original Python application remains independently deployable. To roll back, restore web and the Pages workflow from the last verified release commit together on a new branch, rerun checks and merge to main. Confirm coverage.json reports the new commit, then repeat the first fork and save transfer on the public URL.
 

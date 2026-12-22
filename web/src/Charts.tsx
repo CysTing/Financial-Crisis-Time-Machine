@@ -11,18 +11,18 @@ import {
 } from "./model.ts";
 import { comparisonIndex } from "./comparison.ts";
 export const colors = [
-  "#eef7ff",
-  "#fff500",
-  "#46dbdb",
-  "#ff9576",
-  "#b793ff",
-  "#82ef9e",
-  "#ffaacc",
-  "#ffae19",
-  "#a5b1ff",
-  "#85bdda",
-  "#ffc17a",
-  "#b8e47e",
+  "#f3eadb",
+  "#e9c18a",
+  "#a0c7ba",
+  "#dc9787",
+  "#b59fb9",
+  "#b5c58b",
+  "#d1a3ac",
+  "#d99d66",
+  "#b1bace",
+  "#93b7bd",
+  "#ecb078",
+  "#bfd282",
 ];
 export type View = {
   m: Market;
@@ -119,11 +119,11 @@ export function Plot({
             height="12"
             patternUnits="userSpaceOnUse"
           >
-            <path d="M0 12L12 0" stroke="#fff200" opacity=".32" />
+            <path d="M0 12L12 0" stroke="#e9c18a" opacity=".32" />
           </pattern>
           <linearGradient id="loss" x2="0" y2="1">
-            <stop stopColor="#c42321" stopOpacity=".44" />
-            <stop offset="1" stopColor="#991111" stopOpacity="0" />
+            <stop stopColor="#9e5148" stopOpacity=".44" />
+            <stop offset="1" stopColor="#723b32" stopOpacity="0" />
           </linearGradient>
         </defs>
         {Array.from({ length: tickCount + 1 }, (_, j) =>
@@ -221,7 +221,7 @@ export function Plot({
             opacity=".78"
           />
         )}
-        <path d={line(dd, x, z)} stroke="#ff413d" className="series" />
+        <path d={line(dd, x, z)} stroke="#df8e77" className="series" />
         {main
           .slice(lo, hi + 1)
           .map(
@@ -231,7 +231,7 @@ export function Plot({
                   key={i}
                   cx={x(i)}
                   cy={y(p.value)}
-                  fill={p.flow > 0 ? "#91ffcd" : "#ff937e"}
+                  fill={p.flow > 0 ? "#a3c5aa" : "#dda38d"}
                   r="5"
                 />
               ),
@@ -245,7 +245,7 @@ export function Plot({
                 key={j}
                 cx={x(n)}
                 cy={y(values[active][n])}
-                fill={f.amount > 0 ? "#7bdfff" : "#ffa070"}
+                fill={f.amount > 0 ? "#a2c9be" : "#c6876b"}
                 r="3.5"
               >
                 <title>
@@ -256,12 +256,12 @@ export function Plot({
           })}
         {decision >= lo && decision <= hi && active > 0 && (
           <g>
-            <path d={"M" + x(decision - lo) + " 38V296"} stroke="#fff500" />
+            <path d={"M" + x(decision - lo) + " 38V296"} stroke="#e9c18a" />
             <text
               x={clamp(x(decision - lo), 182, 877)}
               y="26"
               textAnchor="middle"
-              style={{ fill: "#fff500" }}
+              style={{ fill: "#e9c18a" }}
             >
               {dateText(m.dates[decision], false)} · Decision
             </text>
@@ -271,15 +271,15 @@ export function Plot({
           <g>
             <path
               d={"M" + loc + " 38V296 M" + loc + " 400V485"}
-              stroke="#ffec00"
+              stroke="#e9c18a"
               strokeDasharray="4 4"
             />
             <circle
               cx={loc}
               cy={y(main[selected].value)}
               r="6"
-              fill="#050809"
-              stroke="#fff500"
+              fill="#100f0d"
+              stroke="#e9c18a"
               strokeWidth="2"
             />
           </g>
@@ -298,7 +298,7 @@ export function Plot({
             (n) => 100 + (n / totalLength) * 865,
             (v) => 570 - ((v - mn) / (mx - mn || 1)) * 26,
           )}
-          stroke="#ceddeb"
+          stroke="#e2d8c9"
           fill="none"
         />
         <rect
@@ -306,8 +306,8 @@ export function Plot({
           y="539"
           width={((hi - lo) / totalLength) * 865}
           height="36"
-          stroke="#fff500"
-          fill="#fff50014"
+          stroke="#e9c18a"
+          fill="#e9c18a14"
         />
       </svg>
       {hover >= lo && hover <= hi && (
@@ -398,7 +398,7 @@ export function Arc({ m, r, select, at, results }: View) {
     >
       <path
         d="M78 173 Q740 -109 1402 173 Q740 64 78 173"
-        stroke="#e1f6ff"
+        stroke="#d0ae82"
         fill="none"
         strokeWidth="2.4"
         className="rim"
@@ -421,12 +421,12 @@ export function Arc({ m, r, select, at, results }: View) {
           picked = i === at || i === dec || i === r.clock,
           flow = results[r.active].points[i].flow;
         return (
-          <g key={i} fill={picked ? "#fff500" : "white"}>
+          <g key={i} fill={picked ? "#e9c18a" : "white"}>
             {(picked || flow !== 0) && (
               <circle
                 cx={u}
                 cy={v + 15}
-                fill={flow ? "#68ffcb" : "#fff500"}
+                fill={flow ? "#a3c5aa" : "#e9c18a"}
                 className="beam"
                 r="5"
               />
@@ -434,7 +434,7 @@ export function Arc({ m, r, select, at, results }: View) {
             {i === dec && (
               <path
                 d={"M" + u + " " + v + "l8 10 -8 10 -8 -10Z"}
-                stroke="#fff500"
+                stroke="#e9c18a"
                 fill="none"
                 strokeWidth="2"
               />

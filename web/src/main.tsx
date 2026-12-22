@@ -27,6 +27,7 @@ import {
 } from "./model.ts";
 import "./app.css";
 import "./terminal.css";
+import "./gateway.css";
 const Lab = lazy(() => import("./Lab.tsx"));
 type Session = { r: Run; m: Market };
 type State = Session & { results: Result[]; benchmark: Result };
@@ -98,7 +99,7 @@ function App() {
   }, [session]);
   return (
     <>
-      <Audio />
+      {current && <Audio />}
       {current ? (
         <Terminal
           key={current.r.id}

@@ -159,10 +159,10 @@ export default function Lab(view: View & { mode: number }) {
               .slice(lo, hi + 1)
               .map((b, k) => [b!.open, p[k + lo], b!.low, b!.high]),
             itemStyle: {
-              color: "#91e9dc",
-              color0: "#fb6659",
-              borderColor: "#91e9dc",
-              borderColor0: "#fb6659",
+              color: "#a0c4b8",
+              color0: "#d9887a",
+              borderColor: "#a0c4b8",
+              borderColor0: "#d9887a",
             },
           });
         else line(sym, p.slice(lo), colors[0]);
@@ -402,7 +402,7 @@ export default function Lab(view: View & { mode: number }) {
     }
     const axis = {
       axisLabel: { color: "#a4becb", hideOverlap: true },
-      splitLine: { lineStyle: { color: "#24343e" } },
+      splitLine: { lineStyle: { color: "#443c35" } },
     };
     const valueText = (v: unknown) =>
       typeof v === "number" && Number.isFinite(v)
@@ -437,7 +437,7 @@ export default function Lab(view: View & { mode: number }) {
         symbol: "none",
         silent: true,
         animation: false,
-        lineStyle: { color: "#ffe54e", opacity: 0.8, width: 1, type: "dashed" },
+        lineStyle: { color: "#e5b980", opacity: 0.8, width: 1, type: "dashed" },
         label: { show: false },
         data: [{ xAxis: at - lo }],
       };
@@ -469,7 +469,7 @@ export default function Lab(view: View & { mode: number }) {
             orient: "horizontal",
             bottom: 0,
             left: "center",
-            inRange: { color: ["#963b43", "#17232f", "#187c74"] },
+            inRange: { color: ["#963b43", "#261e1a", "#187c74"] },
           }
         : undefined,
       series: lines,
