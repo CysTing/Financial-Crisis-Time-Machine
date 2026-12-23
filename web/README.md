@@ -4,6 +4,8 @@
 
 ## Play the first fork
 
+Move your pointer or drag either clock on the home screen. The sky hand and its reflection turn together. After you let go, they resume a slow sweep from that position. Turning the hands leaves your date, portfolio and campaign untouched. Reduced motion turns off the automatic sweep.
+
 Select **2008 · Financial crisis**, **2020 · Pandemic** or **2022 · Rate shock** on the circular timeline. Use Tab and the arrow keys to move between years. **All crises** returns to the timeline. Each scene is an illustration of the period. The line across the dial uses the first instrument's closing prices through your selected day.
 
 On the opening screen, waves break against the exchange. In 2008, lightning precedes two stages of falling masonry. The damage remains until you leave the scene. In 2020, rain moves across the runway lights. In 2022, smoke rises from the oil fields. The scenery pauses while the tab is hidden.

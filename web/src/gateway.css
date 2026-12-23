@@ -91,6 +91,44 @@
     #06080940
   );
 }
+.gateway[data-scene="horizon"] {
+  touch-action: pinch-zoom;
+  user-select: none;
+  cursor: grab;
+}
+.gateway.turning {
+  cursor: grabbing;
+}
+.gateway[data-scene="horizon"] .skyCopy {
+  top: 35.4%;
+  pointer-events: none;
+  text-shadow:
+    0 1px 4px #080604,
+    0 0 12px #080604,
+    0 0 20px #080604;
+}
+.gateway[data-scene="horizon"] .skyCopy h1 {
+  position: absolute;
+  bottom: 3.45cqh;
+  font-size: calc(var(--scale) * 0.091);
+  margin: 0;
+}
+.gateway[data-scene="horizon"] .inscription {
+  position: absolute;
+  top: 6.1cqh;
+}
+@media (aspect-ratio < 1/1) {
+  .gateway[data-scene="horizon"] .skyCopy {
+    top: 30.9%;
+  }
+  .gateway[data-scene="horizon"] .skyCopy h1 {
+    bottom: 2.85cqh;
+    font-size: min(10.35cqw, 5.35cqh);
+  }
+  .gateway[data-scene="horizon"] .inscription {
+    top: 6.75cqh;
+  }
+}
 .timeHead {
   position: absolute;
   top: 0;
