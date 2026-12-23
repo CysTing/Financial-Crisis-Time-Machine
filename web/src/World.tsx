@@ -18,6 +18,8 @@ import {
 } from "./instrument.ts";
 import { tone, thunder } from "./sound.ts";
 import { waterfront } from "./waterfront.ts";
+import { followDials, skyDial, seaDial, projectSea } from "./dialMotion.ts";
+import { letteringMask, paintHands } from "./reflectedClock.ts";
 
 export const settings = [
   { file: "horizon", title: "", accent: "#b09b7b", light: "#ead9bd" },
@@ -157,18 +159,9 @@ export function hand(
 
 // Perspective projection of the trading plane. Equal angles give closer, finer marks at the far edge.
 function drawPlane(c: Brush, w: number, h: number, scene: number) {
-  const radius = w * (w < h ? 0.492 : 0.48),
-    depth = h * 0.084,
-    origin = h * 0.57,
-    lens = 0.402;
-  const project = (a: number, r: number) => {
-    const z = Math.cos(a) * r,
-      scale = 1 / (1 - lens * z);
-    return [
-      w / 2 + radius * 0.916 * Math.sin(a) * r * scale,
-      origin + depth * z * scale,
-    ] as const;
-  };
+  const dial = seaDial(w, h);
+  const project = (angle: number, radius: number) =>
+    projectSea(dial, angle, radius);
   const { accent, light } = settings[scene + 1];
   const unitW = Math.max(0.72, Math.min(w / 1586, h / 992));
   const metal = c.createLinearGradient(0, 0.51 * h, 0, 0.72 * h);
@@ -361,36 +354,31 @@ export function World({
       reduced = matchMedia("(prefers-reduced-motion: reduce)");
     const fixed = document.createElement("canvas"),
       metal = settings[scene + 1];
-    let scenery: ReturnType<typeof waterfront>,
+    let mask: ReturnType<typeof letteringMask>,
+      scenery: ReturnType<typeof waterfront>,
       view = surface(canvas),
       frame = 0,
       elapsed = 0,
       last = 0,
-      lightning = -1,
-      angle = 0;
+      lightning = -1;
     const emphasis = [0, 0, 0];
-    function projectSky(w: number, h: number) {
-      const tall = w < h;
-      const r = tall
-        ? Math.min(0.216 * h, Math.max(0.194 * h, 0.34 * w))
-        : 0.322 * h;
-      return {
-        x: w * 0.5,
-        y: h * (tall ? 0.309 : 0.354),
-        rx: tall ? r : Math.min(0.201 * w, r * 1.17),
-        ry: r,
-      };
-    }
+    const hands =
+      scene < 0
+        ? followDials(canvas.closest("main")!, reduced, () =>
+            paint(performance.now()),
+          )
+        : undefined;
     function prepare() {
       view = surface(canvas);
       const { w, h, d } = view;
       fixed.width = canvas.width;
       fixed.height = canvas.height;
       if (!w || !h) return;
+      if (hands) mask = letteringMask(canvas);
       scenery = reduced.matches ? undefined : waterfront(image, scene, w, h);
       const c = fixed.getContext("2d")!;
       c.setTransform(d, 0, 0, d, 0, 0);
-      const { x, y, rx, ry } = projectSky(w, h);
+      const { x, y, rx, ry } = skyDial(w, h);
       c.save();
       c.translate(x, y);
       c.scale(rx / ry, 1);
@@ -403,12 +391,13 @@ export function World({
       if (!w || !h) return;
       // Keep the first impact in view even when the picture is slow to
       // decode or the player switches tabs during a collapse.
-      if (last && scenery) elapsed += (now - last) / 1000;
+      const dt = last ? Math.max(0, (now - last) / 1000) : 0;
+      if (scenery) elapsed += dt;
       last = now;
       const tall = w < h,
         home = scene < 0,
         t = reduced.matches ? 0 : elapsed;
-      const { x, y, rx, ry } = projectSky(w, h);
+      const { x, y, rx, ry } = skyDial(w, h);
       c.clearRect(0, 0, w, h);
       if (scenery && t > 0) {
         scenery(c, t);
@@ -454,7 +443,6 @@ export function World({
         }
       }
       const target = home ? hovered.current : -1;
-      angle += ((target < 0 ? 0 : (target - 1) * 0.41) - angle) * 0.14;
       for (let j = 0; j < 28; j++) {
         const a = j * 2.4 + t * (j % 2 ? 0.016 : -0.012),
           r = j % 2 ? 1.144 : 1.28;
@@ -481,15 +469,19 @@ export function World({
         oval(c, px, py, b, b, metal.accent, 0.68, g);
       }
 
-      c.save();
-      c.translate(x, h * (tall ? 0.188 : 0.179));
-      hand(
-        c,
-        h * (tall ? 0.105 : 0.168),
-        angle + 0.012 * Math.sin(t * 0.85),
-        metal.light,
-      );
-      c.restore();
+      if (hands) {
+        paintHands(c, w, h, t, hands.step(dt), mask);
+      } else {
+        c.save();
+        c.translate(x, h * (tall ? 0.188 : 0.179));
+        hand(
+          c,
+          h * (tall ? 0.105 : 0.168),
+          0.012 * Math.sin(t * 0.85),
+          metal.light,
+        );
+        c.restore();
+      }
       c.save();
       for (let j = 0; j < 92; j++) {
         const a = seed(j + 5) * tau + t * 0.006,
@@ -536,11 +528,13 @@ export function World({
     }
     const ro = new ResizeObserver(reset);
     ro.observe(canvas);
+    if (hands) ro.observe(canvas.closest("main")!.querySelector("h1")!);
     image.addEventListener("load", reset);
     reduced.addEventListener("change", reset);
     document.addEventListener("visibilitychange", reset);
     reset();
     return () => {
+      hands?.disconnect();
       ro.disconnect();
       image.removeEventListener("load", reset);
       cancelAnimationFrame(frame);
