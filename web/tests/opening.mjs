@@ -161,14 +161,33 @@ try {
   );
   // A horizontal hand passes through both sampled patches, well outside
   // the text, shoreline and year markers. Test steering in both directions.
-  await coast.mouse.move(1090, 351);
-  await coast.clock.fastForward(640);
   const skyRight = () => density(904, 349, 27, 5);
   const seaRight = () => density(1010, 563, 32, 5);
+  await coast.mouse.move(1090, 351);
+  await coast.clock.fastForward(640);
+  const hoverSky = await skyRight(),
+    hoverSea = await seaRight();
+  await coast.mouse.move(970, 250);
+  await coast.mouse.down();
+  await coast.mouse.move(1090, 351);
+  await coast.clock.fastForward(640);
   const skyOn = await skyRight(),
     seaOn = await seaRight();
+  assert.ok(skyOn > hoverSky + 85, "Hover cannot steer the sky hand");
+  assert.ok(seaOn > hoverSea + 85, "Hover cannot steer the reflection");
+  await coast.mouse.up();
+  await coast.mouse.move(329, 565);
+  await coast.clock.fastForward(380);
+  assert.ok((await skyRight()) > hoverSky + 85, "Release ends steering");
+  await coast.mouse.down({ button: "right" });
+  await coast.mouse.move(420, 565);
+  await coast.mouse.up({ button: "right" });
+  await coast.clock.fastForward(380);
+  assert.ok((await seaRight()) > hoverSea + 85, "Right drag is ignored");
+  await coast.mouse.down();
   await coast.mouse.move(329, 565);
   await coast.clock.fastForward(740);
+  await coast.mouse.up();
   assert.ok(
     skyOn > (await skyRight()) + 85,
     "Sea movement steers the upper hand",

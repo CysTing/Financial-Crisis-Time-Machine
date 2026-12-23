@@ -112,9 +112,8 @@ export function followDials(
       h: box.height,
     };
   }
-  function aim(e: PointerEvent) {
-    const { x, y, w, h } = point(e),
-      sea = drag?.sea ?? y > h * 0.51;
+  function aim(e: PointerEvent, sea: boolean) {
+    const { x, y, w, h } = point(e);
     const angle = angleAt(sea ? seaDial(w, h) : skyDial(w, h), x, y, sea);
     if (angle === undefined) return;
     motion.aim(angle);
@@ -133,36 +132,35 @@ export function followDials(
       const year = (e.target as Element).closest(".epoch");
       drag = { id: e.pointerId, x, y, sea: y > h * 0.51, captured: false };
       // A normal year tap stays native. Only take capture once it becomes a drag.
-      if (!year) {
-        stage.setPointerCapture(e.pointerId);
-        aim(e);
-      }
+      if (!year) stage.setPointerCapture(e.pointerId);
     },
     { signal },
   );
   stage.addEventListener(
     "pointermove",
     (e) => {
-      if (!e.isPrimary) return;
-      if (drag) {
-        if (e.pointerId !== drag.id) return;
-        if (!drag.captured) {
-          const { x, y } = point(e);
-          if (Math.hypot(x - drag.x, y - drag.y) < 6) return;
-          if (!stage.hasPointerCapture(e.pointerId))
-            stage.setPointerCapture(e.pointerId);
-          stage.classList.add("turning");
-          drag.captured = true;
-        }
-      } else if (e.pointerType === "touch" || e.buttons || blocked(e)) return;
-      aim(e);
+      if (!drag || e.pointerId !== drag.id) return;
+      // A second held mouse button can delay pointerup after left release.
+      if (e.pointerType === "mouse" && !(e.buttons & 1)) {
+        release(e);
+        return;
+      }
+      if (!drag.captured) {
+        const { x, y } = point(e);
+        if (Math.hypot(x - drag.x, y - drag.y) < 6) return;
+        if (!stage.hasPointerCapture(e.pointerId))
+          stage.setPointerCapture(e.pointerId);
+        stage.classList.add("turning");
+        drag.captured = true;
+      }
+      aim(e, drag.sea);
     },
     { signal },
   );
   const release = (e: PointerEvent) => {
     if (drag?.id !== e.pointerId) return;
     if (e.type === "lostpointercapture" && e.target !== stage) return;
-    if (e.type === "pointerup" && drag.captured) aim(e);
+    if (e.type === "pointerup" && drag.captured) aim(e, drag.sea);
     drag = undefined;
     stage.classList.remove("turning");
   };

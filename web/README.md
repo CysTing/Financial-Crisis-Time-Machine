@@ -4,7 +4,7 @@
 
 ## Play the first fork
 
-Move your pointer or drag either clock on the home screen. The sky hand and its reflection turn together. After you let go, they resume a slow sweep from that position. Turning the hands leaves your date, portfolio and campaign untouched. Reduced motion turns off the automatic sweep.
+Hold the left mouse button and drag either clock on the home screen, or drag with one finger on a touchscreen. The sky hand and its reflection turn together. Hovering leaves the hands alone. After you let go, they resume a slow sweep from that position. Turning the hands leaves your date, portfolio and campaign untouched. Reduced motion turns off the automatic sweep.
 
 Select **2008 · Financial crisis**, **2020 · Pandemic** or **2022 · Rate shock** on the circular timeline. Use Tab and the arrow keys to move between years. **All crises** returns to the timeline. Each scene is an illustration of the period. The line across the dial uses the first instrument's closing prices through your selected day.
 
